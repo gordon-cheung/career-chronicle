@@ -36,6 +36,11 @@ def parse_day(date_str: str, tz_name: str) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
+def _parse_when(value: str) -> datetime:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 def run_ingest(
     root: Path,
     date_str: str,
@@ -64,6 +69,10 @@ def run_ingest(
         source_counts[name] = len(evs)
         health[name] = "ok"
     all_events.extend(fetch_daily_note_events(ctx, date_str))
+
+    # Events after the end of the logged day belong to a later day's log. Leave them out (and unseen) so they are
+    # not attributed to this day or hidden from their own. Earlier overlap events stay; dedupe handles repeats.
+    all_events = [e for e in all_events if _parse_when(e.when) <= until]
 
     state = load_sync_state(state_dir(root) / "sync_state.json")
     new_events = dedupe_events(all_events, set(state.get("seen") or []))
