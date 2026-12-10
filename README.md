@@ -6,7 +6,7 @@ deterministic helper layer those skills call.
 ## Setup
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e .          # installs dependencies only
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp config/sources.yaml.example config/sources.yaml            # then fill in your identities
 ```
 
