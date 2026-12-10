@@ -1,0 +1,291 @@
+"""Normalize raw MCP query results into events.
+
+The agent (skill /cc-daily-sync) calls the Atlassian, GitHub and Slack MCP tools and saves each raw
+response to ``state/raw/mcp/<date>/<name>.json`` (or ``<name>.error`` when a call failed). This module
+is the deterministic half: parse, normalize, redact, and report health. No LLM is involved.
+
+Expected query names (all optional; a missing file is reported as ``missing`` in health):
+
+    github-author, github-reviewed, github-commented   -> GitHub search_pull_requests results
+    jira-assigned, jira-reported                       -> Atlassian searchJiraIssuesUsingJql results
+    confluence-contrib                                 -> Atlassian searchConfluence results
+    slack-mine, slack-mentions                         -> Slack slack_search_public_and_private results
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from scripts.ingest.models import Event, content_version, make_event_id
+from scripts.ingest.redact import is_bot_author, redact_text
+
+QUERIES: dict[str, list[str]] = {
+    "github": ["github-author", "github-reviewed", "github-commented"],
+    "jira": ["jira-assigned", "jira-reported"],
+    "confluence": ["confluence-contrib"],
+    "slack": ["slack-mine", "slack-mentions"],
+}
+
+ROLE_PRIORITY = ["author", "assignee", "reviewer", "commenter", "mentioned", "attendee", "self_reported"]
+MAX_TEXT = 1000
+
+TZ_OFFSETS = {
+    "UTC": 0, "GMT": 0,
+    "CST": -6, "CDT": -5, "MST": -7, "MDT": -6,
+    "EST": -5, "EDT": -4, "PST": -8, "PDT": -7,
+}
+
+
+def raw_dir(root: Path, date_str: str) -> Path:
+    return root / "state" / "raw" / "mcp" / date_str
+
+
+def _better_role(a: str, b: str) -> str:
+    return a if ROLE_PRIORITY.index(a) <= ROLE_PRIORITY.index(b) else b
+
+
+def _merge(events: dict[str, Event], ev: Event) -> None:
+    prev = events.get(ev.id)
+    if prev is None:
+        events[ev.id] = ev
+        return
+    prev.my_role = _better_role(prev.my_role, ev.my_role)
+    if prev.my_role == ev.my_role:
+        prev.kind = ev.kind if prev.kind == "discussion" else prev.kind
+
+
+def _iso(value: str) -> str:
+    """Normalize assorted ISO-ish timestamps to ...Z."""
+    if not value:
+        return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    v = value.strip()
+    v = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", v)  # +0000 -> +00:00
+    v = v.replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(v)
+    except ValueError:
+        return value
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+# ---------------------------------------------------------------- GitHub
+
+def parse_github(payload: dict[str, Any], query: str, login: str) -> list[Event]:
+    role_for = {"github-author": "author", "github-reviewed": "reviewer", "github-commented": "commenter"}
+    kind_for = {"author": "code_change", "reviewer": "review_given", "commenter": "discussion"}
+    out: list[Event] = []
+    for item in payload.get("items", []):
+        author = (item.get("user") or {}).get("login", "")
+        if is_bot_author(author):
+            continue
+        repo = (item.get("repository_url") or "").split("/repos/")[-1] or "unknown"
+        number = item.get("number")
+        title = item.get("title", "")
+        role = role_for[query]
+        if role == "author" and author != login:
+            role = "commenter"
+        if role == "reviewer" and author == login:
+            role = "author"
+        out.append(
+            Event(
+                id=make_event_id("gh", "pr", repo, str(number)),
+                source="github",
+                kind=kind_for[role],
+                version=content_version(f"{title}|{item.get('updated_at')}|{item.get('state')}|{item.get('comments')}"),
+                when=_iso(item.get("updated_at", "")),
+                my_role=role,
+                title=title,
+                url=item.get("html_url", ""),
+                text=redact_text(title),
+                people=[{"name": author, "role": "author"}] if author and author != login else [],
+                stats={"comments": item.get("comments", 0), "state": item.get("state"), "context_only": True},
+            )
+        )
+    return out
+
+
+# ------------------------------------------------------------------ Jira
+
+def parse_jira(payload: dict[str, Any], query: str, base_url: str) -> list[Event]:
+    role = "assignee" if query == "jira-assigned" else "author"
+    data = payload.get("data", payload)
+    out: list[Event] = []
+    for issue in data.get("issues", []):
+        key = issue.get("key", "")
+        f = issue.get("fields") or {}
+        summary = f.get("summary", "")
+        status = (f.get("status") or {}).get("name", "")
+        itype = (f.get("issuetype") or {}).get("name", "")
+        parent = (f.get("parent") or {}).get("key")
+        out.append(
+            Event(
+                id=make_event_id("jira", key),
+                source="jira",
+                kind="other",
+                version=content_version(f"{summary}|{status}|{f.get('updated')}"),
+                when=_iso(f.get("updated", "")),
+                my_role=role,
+                title=f"{key}: {summary}",
+                url=f"{base_url.rstrip('/')}/browse/{key}" if base_url else "",
+                text=redact_text(f"{summary} [{status}] ({itype})" + (f" parent {parent}" if parent else "")),
+                refs=[f"jira:{key}"] + ([f"jira:{parent}"] if parent else []),
+                stats={"status": status, "issuetype": itype},
+            )
+        )
+    return out
+
+
+# ------------------------------------------------------------ Confluence
+
+def parse_confluence(payload: dict[str, Any], base_url: str) -> list[Event]:
+    data = payload.get("data", payload)
+    wiki = (data.get("_links") or {}).get("base") or base_url
+    out: list[Event] = []
+    for r in data.get("results", []):
+        c = r.get("content", r)
+        pid = str(c.get("id", ""))
+        title = c.get("title", r.get("title", ""))
+        when = (c.get("version") or {}).get("when") or r.get("lastModified") or ""
+        webui = (c.get("_links") or {}).get("webui") or (r.get("url") or "")
+        out.append(
+            Event(
+                id=make_event_id("confluence", pid),
+                source="confluence",
+                kind="design_doc",
+                version=content_version(f"{title}|{when}|{(c.get('version') or {}).get('number')}"),
+                when=_iso(when),
+                my_role="author",
+                title=title,
+                url=f"{wiki.rstrip('/')}{webui}" if webui.startswith("/") else webui,
+                text=redact_text(title),
+            )
+        )
+    return out
+
+
+# ----------------------------------------------------------------- Slack
+# The Slack MCP returns one markdown blob ("results"), not structured JSON, so this parser is tolerant
+# and covered by a fixture test. Each result starts with "N. <where> - <who> (ID: Uxxx): <timestamp>".
+
+_BLOCK_SPLIT = re.compile(r"(?m)^\d+\.\s+(?=\S)")
+_HEADER = re.compile(r"^(?P<where>.*) - (?P<who>[^\n]*?) \(ID: (?P<uid>\w+)\): ", re.S)
+_TS = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([A-Z]{2,4})")
+_LINK = re.compile(r"https://[\w.-]+\.slack\.com/archives/\S+?(?=[>|\s]|$)")
+
+
+def _slack_ts(ts: str, tz: str) -> str:
+    dt = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+    off = TZ_OFFSETS.get(tz, 0)
+    return (dt - timedelta(hours=off)).replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def parse_slack(payload: dict[str, Any], query: str, include_self_dm: bool = False) -> list[Event]:
+    text = payload.get("results", "") if isinstance(payload, dict) else ""
+    if "## Messages" in text:
+        text = text.split("## Messages", 1)[1]
+    role = "commenter" if query == "slack-mine" else "mentioned"
+    out: list[Event] = []
+    for block in _BLOCK_SPLIT.split(text)[1:]:
+        m = _HEADER.match(block)
+        if not m:
+            continue
+        where, who = m.group("where").strip(), m.group("who").strip()
+        body = block[m.end():]
+        ts = _TS.search(body)
+        if not ts:
+            continue
+        body = (body[: ts.start()] + body[ts.end():]).strip()
+        body = "\n".join(re.sub(r"^>\s?", "", line) for line in body.splitlines()).strip()
+        body = re.sub(r"\(\d+ results?\)", "", body).strip()
+        if not body:
+            continue
+        self_dm = where == f"DM with {who}, {who}"
+        if self_dm and not include_self_dm:
+            continue
+        private = not where.startswith("#")
+        link = _LINK.search(body)
+        when = _slack_ts(ts.group(1), ts.group(2))
+        sig = hashlib.sha1(f"{where}|{when}|{body[:80]}".encode()).hexdigest()[:12]
+        kind = "discussion"
+        if role == "mentioned":
+            kind = "praise_or_feedback"
+        out.append(
+            Event(
+                id=make_event_id("slack", sig),
+                source="slack",
+                kind=kind,
+                version=content_version(body),
+                when=when,
+                my_role=role,
+                title=body.splitlines()[0][:80],
+                url=link.group(0) if link else "",
+                text=redact_text(body[:MAX_TEXT]),
+                people=[{"name": who, "role": "speaker"}],
+                private_source=private,
+            )
+        )
+    return out
+
+
+# ------------------------------------------------------------ orchestration
+
+def _rollup(statuses: list[str]) -> str:
+    if all(s == "ok" for s in statuses):
+        return "ok"
+    if any(s == "ok" for s in statuses):
+        return "partial"
+    return "failed" if any(s.startswith("failed") for s in statuses) else "missing"
+
+
+def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> tuple[list[Event], dict[str, str], dict[str, int]]:
+    base = raw_dir(root, date_str)
+    ids = config.get("identities") or {}
+    login = ids.get("github_login", "")
+    jira_base = (config.get("jira") or {}).get("base_url", "")
+    include_self_dm = bool((config.get("slack") or {}).get("include_self_dm", False))
+
+    events: dict[str, Event] = {}
+    health: dict[str, str] = {}
+    counts: dict[str, int] = {}
+
+    for source, names in QUERIES.items():
+        statuses: list[str] = []
+        n = 0
+        for name in names:
+            data_file, err_file = base / f"{name}.json", base / f"{name}.error"
+            if err_file.exists():
+                statuses.append("failed: " + err_file.read_text(encoding="utf-8").strip()[:120])
+                continue
+            if not data_file.exists():
+                statuses.append("missing")
+                continue
+            try:
+                payload = json.loads(data_file.read_text(encoding="utf-8"))
+                if source == "github":
+                    evs = parse_github(payload, name, login)
+                elif source == "jira":
+                    evs = parse_jira(payload, name, jira_base)
+                elif source == "confluence":
+                    evs = parse_confluence(payload, (config.get("confluence") or {}).get("base_url", ""))
+                else:
+                    evs = parse_slack(payload, name, include_self_dm)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+                statuses.append(f"failed: unparsable ({type(e).__name__})")
+                continue
+            for ev in evs:
+                _merge(events, ev)
+            n += len(evs)
+            statuses.append("ok")
+        counts[source] = n
+        health[source] = _rollup(statuses)
+        if health[source] != "ok":
+            detail = [s for s in statuses if s != "ok"]
+            health[source] = health[source] if not detail else f"{health[source]} ({'; '.join(sorted(set(detail)))[:160]})"
+    return list(events.values()), health, counts

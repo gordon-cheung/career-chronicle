@@ -1,0 +1,26 @@
+timezone: America/Edmonton
+overlap_hours: 36
+
+# All remote data comes through the Atlassian, GitHub and Slack MCP servers (see .cursor/skills/cc-daily-sync).
+identities:
+  github_login: gcheung_benevity       # from GitHub MCP get_me
+  atlassian_cloud_id: 7065ab91-9b8a-401f-bcb8-0d136756336e   # benevity.atlassian.net
+  slack_user_id: UNP6EGU9Z
+
+jira:
+  base_url: https://benevity.atlassian.net      # used to build ticket links
+
+confluence:
+  base_url: https://benevity.atlassian.net/wiki
+
+slack:
+  include_self_dm: false               # notes-to-self are skipped unless true
+
+meetings:
+  inbox_dir: inbox/meetings
+
+research:
+  grafana_stack: ""                    # e.g. grafanaProd; fill in when confirmed
+  max_queries_per_initiative: 12
+  retry_weeks: 2
+  max_attempts: 3

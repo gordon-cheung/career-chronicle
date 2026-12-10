@@ -1,0 +1,26 @@
+# Copy to sources.yaml and fill in.
+timezone: America/Edmonton
+overlap_hours: 36
+
+identities:
+  github_login: YOUR_GITHUB_LOGIN                # GitHub MCP get_me -> login
+  atlassian_cloud_id: YOUR_CLOUD_ID              # Atlassian MCP getAccessibleAtlassianResources
+  slack_user_id: YOUR_SLACK_USER_ID              # Slack MCP slack_read_user_profile
+
+jira:
+  base_url: https://your-company.atlassian.net
+
+confluence:
+  base_url: https://your-company.atlassian.net/wiki
+
+slack:
+  include_self_dm: false
+
+meetings:
+  inbox_dir: inbox/meetings
+
+research:
+  grafana_stack: ""
+  max_queries_per_initiative: 12
+  retry_weeks: 2
+  max_attempts: 3

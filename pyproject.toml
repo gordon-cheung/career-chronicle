@@ -1,0 +1,12 @@
+[project]
+name = "career-chronicle"
+version = "0.1.0"
+description = "Work log and brag document agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pyyaml>=6.0",
+    "jsonschema>=4.23",
+]
+
+# Not an installable package: skills run `.venv/bin/python -m scripts <command>` from the repo root.

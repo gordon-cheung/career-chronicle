@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://career-chronicle.local/schemas/event.schema.json",
+  "type": "object",
+  "required": ["id", "source", "kind", "version", "when", "my_role", "title", "url"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "source": { "type": "string", "enum": ["github", "jira", "confluence", "slack", "meeting", "self", "drive"] },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "code_change",
+        "review_given",
+        "review_received",
+        "design_doc",
+        "discussion",
+        "planning",
+        "helping_others",
+        "incident_or_postmortem",
+        "meeting",
+        "praise_or_feedback",
+        "other"
+      ]
+    },
+    "version": { "type": "string", "minLength": 1 },
+    "when": { "type": "string", "format": "date-time" },
+    "my_role": {
+      "type": "string",
+      "enum": ["author", "reviewer", "commenter", "assignee", "mentioned", "attendee", "self_reported"]
+    },
+    "title": { "type": "string" },
+    "url": { "type": "string" },
+    "text": { "type": "string" },
+    "refs": { "type": "array", "items": { "type": "string" } },
+    "group_ids": { "type": "array", "items": { "type": "string" } },
+    "flags": { "type": "array", "items": { "type": "object" } },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "role": { "type": "string" }
+        }
+      }
+    },
+    "private_source": { "type": "boolean" },
+    "stats": { "type": "object" }
+  }
+}
