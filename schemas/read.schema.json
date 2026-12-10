@@ -33,6 +33,7 @@
           "arguments": { "type": ["object", "null"] },
           "staged_file": { "type": ["string", "null"] },
           "error": { "type": ["string", "null"] },
+          "warnings": { "type": "array", "items": { "type": "string" } },
           "events_parsed": { "type": "integer", "minimum": 0 }
         }
       }

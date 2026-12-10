@@ -18,6 +18,7 @@ Authenticate the Atlassian, GitHub and Slack MCP servers in Cursor (Settings > T
 |---|---|
 | `/cc-check-prereqs` | Checks MCP authentication and local config and state. Read-only. |
 | `/cc-daily-sync` | Runs Step 1 for a day: collects via MCP, writes `state/deltas/<date>.events.jsonl` and `.read.json`, applies the cursor, commits. |
+| `python -m scripts trace --last` | Session report from hook + script log (`state/logs/runs.jsonl`). |
 
 An optional note about the day goes in `inbox/daily/<date>.md`; the skill asks for it.
 
@@ -31,7 +32,7 @@ schemas/          event, read manifest, sync state
 state/            sync_state.json; deltas/ (events and read manifest per day); pending/; raw/ (git-ignored MCP results)
 inbox/            daily/ notes, meetings/ notes
 evals/            manual quality checklist and fixtures
-docs/             process.md
+docs/             process.md (specification), harness.md (architecture reference)
 ```
 
 `logs/`, `memory/` and `templates/` hold material from before the scope was reduced to Step 1. Nothing in Step 1 reads or

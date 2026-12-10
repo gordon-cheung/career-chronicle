@@ -94,7 +94,7 @@ and record what was read. Step 1 MUST NOT judge relevance, group, label or summa
 | Field | Meaning |
 |---|---|
 | `window` | `since`, `until`, `timezone` used. |
-| `queries[]` | Per query: `name`, `source`, `status` (`ok`, `truncated`, `failed`, `missing`), `tool`, `arguments`, `staged_file`, `error`, `events_parsed`. |
+| `queries[]` | Per query: `name`, `source`, `status` (`ok`, `truncated`, `failed`, `missing`), `tool`, `arguments`, `staged_file`, `error`, `warnings`, `events_parsed`. |
 | `local_inputs[]` | Note and meeting files read: `kind`, `path`, `status`, `sha256`. |
 | `sources{}` | Per source: `health`, `parsed`, `dropped` counts by reason, `kept`. |
 | `dropped[]` | Every discarded event: `id`, `source`, `when`, `reason` (`bot`, `self_dm`, `after_window`, `already_seen`). |
@@ -115,8 +115,12 @@ is `ok`.
 | `python -m scripts ingest --date D [--dry-run]` | Produce the Step 1 artifacts. |
 | `python -m scripts commit-state` | Apply the pending patch. |
 | `python -m scripts last-run` | Print the last committed run time. |
+| `python -m scripts trace --session ID \| --last` | Print a session report from the run log. |
+| `python -m scripts prune-trace` | Delete expired trace payloads. |
+| `python -m scripts spike-run` | Simulate spike hook payloads into `state/raw/trace/_spike/`. |
+| `python -m scripts spike-report` | Summarize spike hook dumps (`CC_HARNESS_SPIKE=1`). |
 
-All commands run as `.venv/bin/python -m scripts ...` from the repository root.
+All commands run as `.venv/bin/python -m scripts ...` from the repository root. Hooks run as `.venv/bin/python -m scripts.observability.hook`.
 
 ## 5. Step 2: Discernment
 
@@ -130,3 +134,40 @@ Out of scope. Not specified, not implemented.
 
 There is no automated test suite. A change to Step 1 is verified by running `ingest` on a real day and checking the
 artifacts against section 4 and `evals/README.md`.
+
+## 8. Execution log and trace
+
+Applies to every step. The read manifest (section 4.5) records what was read; the log records how the run went.
+
+### 8.1 Run log (`state/logs/runs.jsonl`)
+
+- Scripts (`python -m scripts …`) and Cursor hooks (`.cursor/hooks.json` → `python -m scripts.observability.hook`) append one JSON
+  object per line. The model does not write this file.
+- Every line validates against `schemas/runlog.schema.json` and includes `schema_version`, `ts`, `source` (`script` or
+  `hook`), `event`, optional `session` (`conversation_id`) and `generation`.
+- Script events: `command_start`, `command_end`, `prereqs_result`, `query_staged` (pointer only), `ingest_done` (`run_id`,
+  path to manifest), `state_committed` / `state_not_committed`.
+- Hook events: `session_start`, `session_end`, `prompt_submitted` (slash command and hashes only, never prompt text),
+  `skill_loaded`, `file_read` (path and hash, never content), `context_attached`, `mcp_call` (server, tool, latency,
+  status, pointer to payload file), `shell` (command truncated, no output), `turn_end` (optional token fields), `subagent`.
+- The log is metadata only: no tool output, event text or full tool arguments. Errors are redacted and capped at 200
+  characters. Logging MUST NOT change a command's result.
+- Append-only, git-ignored.
+
+### 8.2 Trace payloads (`state/raw/trace/<conversation_id>/`)
+
+- Hooks write full MCP results here on `afterMCPExecution`, redacted. Slack results are truncated to `trace.slack_max_chars`
+  in `config/sources.yaml`.
+- Git-ignored. Pruned on `sessionStart` and via `python -m scripts prune-trace` using `trace.retention_days`.
+
+### 8.3 Ingestion and trace
+
+- For GitHub, Jira and Confluence queries, `ingest` MUST prefer the trace payload in the current `CURSOR_CONVERSATION_ID`
+  session (matched by `tool` and `arguments` from `<name>.meta.json`) over a staged `state/raw/mcp/<date>/<name>.json`.
+  When both exist and differ, it MUST record a `warnings` entry on the query. Without a trace match it uses the staged file.
+- A real (non dry-run) `ingest` MUST write the payload it used to `state/raw/mcp/<date>/<name>.json`, so the day can be
+  re-ingested from that snapshot.
+- For a past day, Jira results are not reproducible by re-querying (`updated` reflects the latest change). `ingest` MUST
+  add a `warnings` entry on Jira queries for such days; reruns SHOULD use the snapshot.
+- Slack queries MUST still be staged with `stage-mcp --from` because trace payloads are shortened.
+- Hooks fail open: a missed capture appears as source health `missing` in the read manifest.

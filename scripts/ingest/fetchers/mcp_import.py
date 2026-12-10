@@ -23,7 +23,15 @@ from pathlib import Path
 from typing import Any
 
 from scripts.ingest.models import Event, content_version, make_event_id
-from scripts.ingest.redact import is_bot_author, redact_text
+from scripts.common.redact import is_bot_author, redact_text
+from scripts.observability.trace_store import (
+    conversation_id_from_env,
+    find_trace_match,
+    trace_result_as_payload,
+    trace_root,
+)
+
+TRACE_SOURCES = frozenset({"github", "jira", "confluence"})
 
 QUERIES: dict[str, list[str]] = {
     "github": ["github-author", "github-reviewed", "github-commented"],
@@ -284,7 +292,9 @@ def _read_meta(path: Path) -> dict[str, Any]:
         return {}
 
 
-def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> ImportResult:
+def import_mcp(
+    root: Path, date_str: str, config: dict[str, Any], *, snapshot: bool = False, historical: bool = False
+) -> ImportResult:
     base = raw_dir(root, date_str)
     ids = config.get("identities") or {}
     login = ids.get("github_login", "")
@@ -293,6 +303,7 @@ def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> ImportResul
 
     events: dict[str, Event] = {}
     result = ImportResult()
+    conv = conversation_id_from_env()
 
     for source, names in QUERIES.items():
         statuses: list[str] = []
@@ -308,6 +319,7 @@ def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> ImportResul
                 "staged_file": None,
                 "error": None,
                 "events_parsed": 0,
+                "warnings": [],
             }
             result.queries.append(record)
             if err_file.exists():
@@ -315,12 +327,42 @@ def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> ImportResul
                 record.update(status="failed", error=reason)
                 statuses.append("failed: " + reason)
                 continue
-            if not data_file.exists():
+            payload: dict[str, Any] | None = None
+            staged_ref: str | None = None
+            staged: dict[str, Any] | None = None
+            if data_file.exists():
+                staged = json.loads(data_file.read_text(encoding="utf-8"))
+            trace_doc = (
+                find_trace_match(root, conv, meta.get("tool"), meta.get("arguments"))
+                if source in TRACE_SOURCES
+                else None
+            )
+            trace_payload = trace_result_as_payload(trace_doc) if trace_doc else None
+            if trace_payload is not None:
+                # The current session's capture is fresher than any leftover staged file, so it wins.
+                payload = trace_payload
+                tid = trace_doc.get("conversation_id") or conv or "unknown"
+                staged_ref = str((trace_root(root) / tid).relative_to(root)) + " (trace)"
+                if staged is not None and staged != trace_payload:
+                    record["warnings"].append(
+                        f"staged file {data_file.relative_to(root)} differs from this session's trace; trace used"
+                    )
+                if snapshot:
+                    data_file.parent.mkdir(parents=True, exist_ok=True)
+                    data_file.write_text(json.dumps(trace_payload, indent=2), encoding="utf-8")
+            elif staged is not None:
+                payload = staged
+                staged_ref = str(data_file.relative_to(root))
+            if source == "jira" and historical:
+                record["warnings"].append(
+                    "past day: Jira `updated` reflects the latest change, so issues touched since may be missing; "
+                    "rerun from the snapshot in state/raw/mcp/<date>/ instead of re-querying"
+                )
+            if payload is None:
                 statuses.append("missing")
                 continue
-            record["staged_file"] = str(data_file.relative_to(root))
+            record["staged_file"] = staged_ref
             try:
-                payload = json.loads(data_file.read_text(encoding="utf-8"))
                 if source == "github":
                     evs = parse_github(payload, name, login, result.drops)
                 elif source == "jira":
@@ -329,7 +371,7 @@ def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> ImportResul
                     evs = parse_confluence(payload, (config.get("confluence") or {}).get("base_url", ""))
                 else:
                     evs = parse_slack(payload, name, include_self_dm, result.drops)
-            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+            except (KeyError, TypeError, ValueError) as e:
                 reason = f"unparsable ({type(e).__name__})"
                 record.update(status="failed", error=reason)
                 statuses.append("failed: " + reason)

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [{ "command": ".venv/bin/python -m scripts.observability.hook" }],
+    "sessionEnd": [{ "command": ".venv/bin/python -m scripts.observability.hook" }],
+    "beforeSubmitPrompt": [{ "command": ".venv/bin/python -m scripts.observability.hook" }],
+    "beforeReadFile": [{ "command": ".venv/bin/python -m scripts.observability.hook" }],
+    "afterMCPExecution": [{ "command": ".venv/bin/python -m scripts.observability.hook" }],
+    "postToolUseFailure": [
+      {
+        "command": ".venv/bin/python -m scripts.observability.hook",
+        "matcher": "MCP"
+      }
+    ],
+    "afterShellExecution": [{ "command": ".venv/bin/python -m scripts.observability.hook" }],
+    "stop": [{ "command": ".venv/bin/python -m scripts.observability.hook" }],
+    "subagentStop": [{ "command": ".venv/bin/python -m scripts.observability.hook" }]
+  }
+}

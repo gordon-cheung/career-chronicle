@@ -11,7 +11,7 @@ from typing import Literal
 
 import yaml
 
-from scripts.paths import config_dir, repo_root, state_dir
+from scripts.common.paths import config_dir, repo_root, state_dir
 
 Severity = Literal["ok", "warn", "fail"]
 

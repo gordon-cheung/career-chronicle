@@ -10,3 +10,4 @@ state/cache/
 dist/
 .build/
 .DS_Store
+state/logs/

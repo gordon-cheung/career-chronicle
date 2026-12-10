@@ -1,0 +1,1 @@
+"""Cursor agent hooks. Invoked as: .venv/bin/python -m scripts.observability.hook (see docs/process.md section 8)."""

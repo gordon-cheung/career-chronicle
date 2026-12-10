@@ -39,7 +39,7 @@ def stage(
         data_file.unlink(missing_ok=True)
         return err_file
     if src is None:
-        raise ValueError("Provide --from or --error")
+        return dest_dir / f"{name}.meta.json"
     raw = src.read_text(encoding="utf-8")
     json.loads(raw)  # fail loudly on non-JSON (for example an error string saved as a result)
     data_file.write_text(raw, encoding="utf-8")

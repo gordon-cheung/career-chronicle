@@ -18,3 +18,7 @@ slack:
 
 meetings:
   inbox_dir: inbox/meetings
+
+trace:
+  retention_days: 30
+  slack_max_chars: 2000

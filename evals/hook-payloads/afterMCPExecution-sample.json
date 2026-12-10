@@ -1,0 +1,10 @@
+{
+  "hook_event_name": "afterMCPExecution",
+  "conversation_id": "sample-conversation",
+  "generation_id": "sample-generation",
+  "tool_name": "search_pull_requests",
+  "mcp_server_name": "github",
+  "tool_input": "{\"query\":\"author:example updated:2026-01-01..2026-01-02\",\"perPage\":50}",
+  "result_json": "{\"total_count\":0,\"items\":[]}",
+  "duration": 42
+}

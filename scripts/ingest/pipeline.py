@@ -17,15 +17,15 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from scripts.check_prereqs import run_checks
+from scripts.prereqs.check_prereqs import run_checks
 from scripts.ingest.dedupe import event_key, merge_seen, split_seen
 from scripts.ingest.fetchers import FetchContext, fetch_daily_note_events, fetch_meetings
 from scripts.ingest.fetchers.mcp_import import QUERIES, import_mcp
 from scripts.ingest.models import Event
 from scripts.ingest.sync_state import build_pending_patch, load_sync_state
 from scripts.ingest.writers import write_events_jsonl, write_json
-from scripts.paths import config_dir, state_dir
-from scripts.validate import validate_event, validate_read
+from scripts.common.paths import config_dir, state_dir
+from scripts.common.validate import validate_event, validate_read
 
 LOCAL_SOURCES = ("meeting", "self")
 
@@ -97,7 +97,8 @@ def run_ingest(
     since = day_start - timedelta(hours=int(config.get("overlap_hours", 36)))
     ctx = FetchContext(root=root, config=config, since=since, until=until)
 
-    imp = import_mcp(root, date_str, config)
+    today = datetime.now(ZoneInfo(tz)).date().isoformat()
+    imp = import_mcp(root, date_str, config, snapshot=not dry_run, historical=date_str < today)
     meetings = fetch_meetings(ctx)
     notes = fetch_daily_note_events(ctx, date_str)
     parsed_events = imp.events + meetings + notes

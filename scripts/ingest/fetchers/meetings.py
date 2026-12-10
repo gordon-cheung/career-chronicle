@@ -5,7 +5,7 @@ from pathlib import Path
 
 from scripts.ingest.fetchers.base import FetchContext
 from scripts.ingest.models import Event, content_version, make_event_id
-from scripts.ingest.redact import redact_text
+from scripts.common.redact import redact_text
 
 
 def fetch_meetings(ctx: FetchContext) -> list[Event]:

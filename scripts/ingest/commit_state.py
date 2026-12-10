@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from scripts.ingest.sync_state import load_sync_state, save_sync_state
-from scripts.paths import repo_root, state_dir
+from scripts.common.paths import repo_root, state_dir
 
 
 def apply_pending(root: Path | None = None) -> int:

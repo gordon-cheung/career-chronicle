@@ -5,6 +5,7 @@ Manual checks. There is no test runner.
 ## Fixtures
 - `golden/2026-12-01.events.jsonl`: synthetic events conforming to `schemas/event.schema.json`. All values are fictional.
 - `mcp-samples/`: real MCP responses captured from `state/raw/mcp/<date>/`, redacted. See its README.
+- `hook-payloads/`: redacted Cursor hook stdin samples for trace and skill evals.
 
 ## Checklist for a day's output
 Run `/cc-daily-sync` for a real day, then check `state/deltas/<date>.events.jsonl` and `<date>.read.json`:

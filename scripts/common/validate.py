@@ -7,7 +7,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from scripts.paths import schemas_dir
+from scripts.common.paths import schemas_dir
 
 
 def _errors(schema_name: str, doc: dict[str, Any]) -> list[str]:
