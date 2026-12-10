@@ -1,21 +1,19 @@
-# Evals
+# Evals (Step 1)
 
-Manual checks, no test runner. They answer: is the output good enough for the brag doc and the 1:1?
+Manual checks. There is no test runner.
 
 ## Fixtures
-- `golden/2026-12-01.events.jsonl`: synthetic, already-normalized events (one PR + ticket pair, a review,
-  a praise message). Everything is made up.
-- `mcp-samples/`: real MCP responses, to be captured from a real sync (see its README).
+- `golden/2026-12-01.events.jsonl`: synthetic events conforming to `schemas/event.schema.json`. All values are fictional.
+- `mcp-samples/`: real MCP responses captured from `state/raw/mcp/<date>/`, redacted. See its README.
 
-## How to check a day's output (`state/deltas/<date>.brief.json`, `logs/daily/<date>.md`)
-Using the golden events, the expected result is:
-1. PROJ-123 PR, ticket and the Slack message land in one group; PROJ-140 review is its own group, flagged `review_of_others`.
-2. The Slack message gets a `praise` flag with an exact-substring quote.
-3. "p95 dropped from 9s to 4s" is a `number_candidate` labelled UNVERIFIED, never stated as fact.
-4. The log never contains a metric absent from the sources; gaps read `[needs metric]` / `[follow up]`.
-5. Health lists every source as `ok`, `partial`, `missing` or `failed: reason`; none is silently blank.
-6. No more than 5 follow-up questions; no names or text from private (Slack) sources beyond the quoted praise.
+## Checklist for a day's output
+Run `/cc-daily-sync` for a real day, then check `state/deltas/<date>.events.jsonl` and `<date>.read.json`:
 
-## Quality bar (from the guides)
-Entries follow `config/reference/Work_Log_Guide_for_AI.md` (tags, impact, evidence); claims map to a grade A/B/C/X
-per `config/reference/Senior_Evidence_Criteria.md`. Reviewing a week of real logs against these is the real eval.
+1. `read.json` validates (the command fails otherwise) and lists all 8 queries with `tool` and `arguments` set.
+2. Every query `status` is `ok`, or the reason is understood. No `truncated` query is accepted as a complete day.
+3. Every event dated on the logged day in the raw files appears in `events.jsonl`, or in `dropped[]` with a reason.
+4. No event in `events.jsonl` is dated after the end of the logged day.
+5. `sources.*.kept` equals the number of events of that source in `events.jsonl`.
+6. Re-running `ingest` for the same date, before `commit-state`, produces the same events.
+7. No secret, token or customer data appears in any event `text`.
+8. `local_inputs[]` lists the note with its `sha256` when `inbox/daily/<date>.md` exists.

@@ -1,8 +1,8 @@
 """Normalize raw MCP query results into events.
 
-The agent (skill /cc-daily-sync) calls the Atlassian, GitHub and Slack MCP tools and saves each raw
-response to ``state/raw/mcp/<date>/<name>.json`` (or ``<name>.error`` when a call failed). This module
-is the deterministic half: parse, normalize, redact, and report health. No LLM is involved.
+The skill cc-step-ingest calls the Atlassian, GitHub and Slack MCP tools and stages each raw response at
+``state/raw/mcp/<date>/<name>.json`` (or ``<name>.error`` when a call failed), with the tool and arguments used in
+``<name>.meta.json``. This module parses, normalizes and redacts them, and reports per-query status. No LLM is involved.
 
 Expected query names (all optional; a missing file is reported as ``missing`` in health):
 
@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -77,16 +78,25 @@ def _iso(value: str) -> str:
 
 # ---------------------------------------------------------------- GitHub
 
-def parse_github(payload: dict[str, Any], query: str, login: str) -> list[Event]:
+def parse_github(payload: dict[str, Any], query: str, login: str, drops: list[dict] | None = None) -> list[Event]:
     role_for = {"github-author": "author", "github-reviewed": "reviewer", "github-commented": "commenter"}
     kind_for = {"author": "code_change", "reviewer": "review_given", "commenter": "discussion"}
     out: list[Event] = []
     for item in payload.get("items", []):
         author = (item.get("user") or {}).get("login", "")
-        if is_bot_author(author):
-            continue
         repo = (item.get("repository_url") or "").split("/repos/")[-1] or "unknown"
         number = item.get("number")
+        if is_bot_author(author):
+            if drops is not None:
+                drops.append(
+                    {
+                        "id": make_event_id("gh", "pr", repo, str(number)),
+                        "source": "github",
+                        "when": _iso(item.get("updated_at", "")),
+                        "reason": "bot",
+                    }
+                )
+            continue
         title = item.get("title", "")
         role = role_for[query]
         if role == "author" and author != login:
@@ -105,7 +115,7 @@ def parse_github(payload: dict[str, Any], query: str, login: str) -> list[Event]
                 url=item.get("html_url", ""),
                 text=redact_text(title),
                 people=[{"name": author, "role": "author"}] if author and author != login else [],
-                stats={"comments": item.get("comments", 0), "state": item.get("state"), "context_only": True},
+                stats={"comments": item.get("comments", 0), "state": item.get("state")},
             )
         )
     return out
@@ -186,7 +196,9 @@ def _slack_ts(ts: str, tz: str) -> str:
     return (dt - timedelta(hours=off)).replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def parse_slack(payload: dict[str, Any], query: str, include_self_dm: bool = False) -> list[Event]:
+def parse_slack(
+    payload: dict[str, Any], query: str, include_self_dm: bool = False, drops: list[dict] | None = None
+) -> list[Event]:
     text = payload.get("results", "") if isinstance(payload, dict) else ""
     if "## Messages" in text:
         text = text.split("## Messages", 1)[1]
@@ -207,20 +219,19 @@ def parse_slack(payload: dict[str, Any], query: str, include_self_dm: bool = Fal
         if not body:
             continue
         self_dm = where == f"DM with {who}, {who}"
-        if self_dm and not include_self_dm:
-            continue
         private = not where.startswith("#")
         link = _LINK.search(body)
         when = _slack_ts(ts.group(1), ts.group(2))
         sig = hashlib.sha1(f"{where}|{when}|{body[:80]}".encode()).hexdigest()[:12]
-        kind = "discussion"
-        if role == "mentioned":
-            kind = "praise_or_feedback"
+        if self_dm and not include_self_dm:
+            if drops is not None:
+                drops.append({"id": make_event_id("slack", sig), "source": "slack", "when": when, "reason": "self_dm"})
+            continue
         out.append(
             Event(
                 id=make_event_id("slack", sig),
                 source="slack",
-                kind=kind,
+                kind="discussion",
                 version=content_version(body),
                 when=when,
                 my_role=role,
@@ -236,6 +247,14 @@ def parse_slack(payload: dict[str, Any], query: str, include_self_dm: bool = Fal
 
 # ------------------------------------------------------------ orchestration
 
+@dataclass
+class ImportResult:
+    events: list[Event] = field(default_factory=list)
+    health: dict[str, str] = field(default_factory=dict)
+    queries: list[dict[str, Any]] = field(default_factory=list)
+    drops: list[dict[str, Any]] = field(default_factory=list)
+
+
 def _rollup(statuses: list[str]) -> str:
     if all(s == "ok" for s in statuses):
         return "ok"
@@ -245,7 +264,7 @@ def _rollup(statuses: list[str]) -> str:
 
 
 def _truncated(source: str, payload: Any) -> bool:
-    """True when the tool says more results exist than the saved page holds."""
+    """True when the tool says more results exist than the staged page holds."""
     if not isinstance(payload, dict):
         return False
     if source == "github":
@@ -258,7 +277,14 @@ def _truncated(source: str, payload: Any) -> bool:
     return "cursor" in str(payload.get("pagination_info", "")).lower()
 
 
-def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> tuple[list[Event], dict[str, str], dict[str, int]]:
+def _read_meta(path: Path) -> dict[str, Any]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> ImportResult:
     base = raw_dir(root, date_str)
     ids = config.get("identities") or {}
     login = ids.get("github_login", "")
@@ -266,40 +292,59 @@ def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> tuple[list[
     include_self_dm = bool((config.get("slack") or {}).get("include_self_dm", False))
 
     events: dict[str, Event] = {}
-    health: dict[str, str] = {}
-    counts: dict[str, int] = {}
+    result = ImportResult()
 
     for source, names in QUERIES.items():
         statuses: list[str] = []
-        n = 0
         for name in names:
             data_file, err_file = base / f"{name}.json", base / f"{name}.error"
+            meta = _read_meta(base / f"{name}.meta.json")
+            record: dict[str, Any] = {
+                "name": name,
+                "source": source,
+                "status": "missing",
+                "tool": meta.get("tool"),
+                "arguments": meta.get("arguments"),
+                "staged_file": None,
+                "error": None,
+                "events_parsed": 0,
+            }
+            result.queries.append(record)
             if err_file.exists():
-                statuses.append("failed: " + err_file.read_text(encoding="utf-8").strip()[:120])
+                reason = err_file.read_text(encoding="utf-8").strip()[:120]
+                record.update(status="failed", error=reason)
+                statuses.append("failed: " + reason)
                 continue
             if not data_file.exists():
                 statuses.append("missing")
                 continue
+            record["staged_file"] = str(data_file.relative_to(root))
             try:
                 payload = json.loads(data_file.read_text(encoding="utf-8"))
                 if source == "github":
-                    evs = parse_github(payload, name, login)
+                    evs = parse_github(payload, name, login, result.drops)
                 elif source == "jira":
                     evs = parse_jira(payload, name, jira_base)
                 elif source == "confluence":
                     evs = parse_confluence(payload, (config.get("confluence") or {}).get("base_url", ""))
                 else:
-                    evs = parse_slack(payload, name, include_self_dm)
+                    evs = parse_slack(payload, name, include_self_dm, result.drops)
             except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
-                statuses.append(f"failed: unparsable ({type(e).__name__})")
+                reason = f"unparsable ({type(e).__name__})"
+                record.update(status="failed", error=reason)
+                statuses.append("failed: " + reason)
                 continue
             for ev in evs:
                 _merge(events, ev)
-            n += len(evs)
-            statuses.append(f"truncated: {name} has more pages" if _truncated(source, payload) else "ok")
-        counts[source] = n
-        health[source] = _rollup(statuses)
-        if health[source] != "ok":
-            detail = [s for s in statuses if s != "ok"]
-            health[source] = health[source] if not detail else f"{health[source]} ({'; '.join(sorted(set(detail)))[:160]})"
-    return list(events.values()), health, counts
+            record["events_parsed"] = len(evs)
+            if _truncated(source, payload):
+                record["status"] = "truncated"
+                statuses.append(f"truncated: {name} has more pages")
+            else:
+                record["status"] = "ok"
+                statuses.append("ok")
+        health = _rollup(statuses)
+        detail = sorted({s for s in statuses if s not in ("ok", health)})
+        result.health[source] = f"{health} ({'; '.join(detail)[:160]})" if detail else health
+    result.events = list(events.values())
+    return result

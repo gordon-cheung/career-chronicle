@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://career-chronicle.local/schemas/read.schema.json",
+  "title": "ReadManifest",
+  "description": "state/deltas/<date>.read.json. Records what Step 1 asked for, what came back, and what was discarded.",
+  "type": "object",
+  "required": ["schema_version", "date", "run_id", "window", "queries", "local_inputs", "sources", "dropped"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1" },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "run_id": { "type": "string" },
+    "window": {
+      "type": "object",
+      "required": ["since", "until", "timezone"],
+      "properties": {
+        "since": { "type": "string" },
+        "until": { "type": "string" },
+        "timezone": { "type": "string" }
+      }
+    },
+    "queries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "source", "status", "events_parsed"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "source": { "type": "string" },
+          "status": { "enum": ["ok", "truncated", "failed", "missing"] },
+          "tool": { "type": ["string", "null"] },
+          "arguments": { "type": ["object", "null"] },
+          "staged_file": { "type": ["string", "null"] },
+          "error": { "type": ["string", "null"] },
+          "events_parsed": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "local_inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "path", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["note", "meeting"] },
+          "path": { "type": "string" },
+          "status": { "enum": ["present", "absent"] },
+          "sha256": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["health", "parsed", "dropped", "kept"],
+        "additionalProperties": false,
+        "properties": {
+          "health": { "type": "string", "description": "ok | partial (...) | missing | failed (...)" },
+          "parsed": { "type": "integer", "minimum": 0 },
+          "dropped": {
+            "type": "object",
+            "properties": {
+              "bot": { "type": "integer" },
+              "self_dm": { "type": "integer" },
+              "after_window": { "type": "integer" },
+              "already_seen": { "type": "integer" }
+            }
+          },
+          "kept": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "dropped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "source": { "type": "string" },
+          "when": { "type": ["string", "null"] },
+          "reason": { "enum": ["bot", "self_dm", "after_window", "already_seen"] }
+        }
+      }
+    }
+  }
+}

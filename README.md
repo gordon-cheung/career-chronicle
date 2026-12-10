@@ -1,38 +1,38 @@
 # Career Chronicle
 
-Git-backed work log and brag document agent. You work through slash-command skills; the Python in `scripts/` is the
-deterministic helper layer those skills call.
+Git-backed ingestion of daily engineering activity. Specification: [`docs/process.md`](docs/process.md). Only Step 1
+(ingestion) is implemented.
 
 ## Setup
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp config/sources.yaml.example config/sources.yaml            # then fill in your identities
+cp config/sources.yaml.example config/sources.yaml   # then set your identities
 ```
 
 Authenticate the Atlassian, GitHub and Slack MCP servers in Cursor (Settings > Tools & MCP).
 
-## Use (skills)
+## Commands
 
-| Command | What it does |
+| Command | Effect |
 |---|---|
-| `/cc-check-prereqs` | Checks MCP logins and local config/state. Read-only. |
-| `/cc-daily-sync` | Pulls your activity via MCP, ingests it, writes `logs/daily/<date>.md`, commits state. |
-| `/cc-research-gaps` | Looks for missing impact numbers on finished initiatives. |
-| `/cc-weekly-rollup` | Updates `brag-doc.md`. |
-| `/cc-1on1` | Generates `views/1on1-<date>.md` for your manager. |
+| `/cc-check-prereqs` | Checks MCP authentication and local config and state. Read-only. |
+| `/cc-daily-sync` | Runs Step 1 for a day: collects via MCP, writes `state/deltas/<date>.events.jsonl` and `.read.json`, applies the cursor, commits. |
 
-Your optional quick note for a day goes in `inbox/daily/<date>.md` (the skill will ask for it).
+An optional note about the day goes in `inbox/daily/<date>.md`; the skill asks for it.
 
 ## Layout
 
 ```
-.cursor/skills/   the slash commands (.claude/skills is a symlink)
-scripts/          deterministic helpers: normalize, dedupe, group, flag, brief, state, validation
-config/           sources.yaml, criteria.md, reference/ (Work Log Guide, Senior Evidence Criteria)
-schemas/          JSON Schemas for events, brief, sync state
-state/            sync_state.json, deltas/ (events + brief per day), pending/, raw/ (gitignored MCP dumps)
-memory/           initiatives/ cards, people-and-context.md
-logs/daily/       the work log          brag-doc.md   the brag document          views/   generated views
-evals/            manual quality checks, golden events, real MCP samples
+.cursor/skills/   skills (.claude/skills is a symlink)
+scripts/          deterministic helpers: parse, redact, window, dedupe, validate, state
+config/           sources.yaml; criteria.md and reference/ (inputs for later steps)
+schemas/          event, read manifest, sync state
+state/            sync_state.json; deltas/ (events and read manifest per day); pending/; raw/ (git-ignored MCP results)
+inbox/            daily/ notes, meetings/ notes
+evals/            manual quality checklist and fixtures
+docs/             process.md
 ```
+
+`logs/`, `memory/` and `templates/` hold material from before the scope was reduced to Step 1. Nothing in Step 1 reads or
+writes them.

@@ -1,6 +1,15 @@
+"""Step 1 (ingestion). See docs/process.md.
+
+Inputs : state/raw/mcp/<date>/ (staged by the cc-step-ingest skill), inbox/daily/<date>.md, inbox/meetings/.
+Outputs: state/deltas/<date>.events.jsonl, state/deltas/<date>.read.json, state/pending/sync_state.patch.json.
+"""
+
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -9,19 +18,16 @@ from zoneinfo import ZoneInfo
 import yaml
 
 from scripts.check_prereqs import run_checks
-from scripts.ingest.brief import build_brief
-from scripts.ingest.dedupe import dedupe_events, event_key, merge_seen
+from scripts.ingest.dedupe import event_key, merge_seen, split_seen
 from scripts.ingest.fetchers import FetchContext, fetch_daily_note_events, fetch_meetings
-from scripts.ingest.fetchers.daily_note import read_daily_note
-from scripts.ingest.fetchers.mcp_import import import_mcp
-from scripts.ingest.flags import apply_flags
-from scripts.ingest.group import assign_groups, link_cross_refs
-from scripts.ingest.initiatives import load_initiative_aliases
+from scripts.ingest.fetchers.mcp_import import QUERIES, import_mcp
 from scripts.ingest.models import Event
 from scripts.ingest.sync_state import build_pending_patch, load_sync_state
-from scripts.ingest.writers import write_brief, write_events_jsonl, write_pending_patch
+from scripts.ingest.writers import write_events_jsonl, write_json
 from scripts.paths import config_dir, state_dir
-from scripts.validate import validate_brief, verify_brief_quotes
+from scripts.validate import validate_event, validate_read
+
+LOCAL_SOURCES = ("meeting", "self")
 
 
 def load_config(root: Path) -> dict[str, Any]:
@@ -32,8 +38,7 @@ def load_config(root: Path) -> dict[str, Any]:
 def parse_day(date_str: str, tz_name: str) -> tuple[datetime, datetime]:
     tz = ZoneInfo(tz_name)
     start = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=tz)
-    end = start + timedelta(days=1)
-    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
 def _parse_when(value: str) -> datetime:
@@ -41,66 +46,115 @@ def _parse_when(value: str) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _local_inputs(root: Path, date_str: str, meetings: list[Event]) -> list[dict[str, Any]]:
+    note = root / "inbox" / "daily" / f"{date_str}.md"
+    items: list[dict[str, Any]] = [
+        {
+            "kind": "note",
+            "path": str(note.relative_to(root)),
+            "status": "present" if note.exists() else "absent",
+            "sha256": _sha256(note) if note.exists() else None,
+        }
+    ]
+    for ev in meetings:
+        path = Path(ev.url.removeprefix("file://"))
+        items.append(
+            {
+                "kind": "meeting",
+                "path": str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
+                "status": "present",
+                "sha256": _sha256(path) if path.exists() else None,
+            }
+        )
+    return items
+
+
+def _existing_keys(path: Path) -> set[str]:
+    """Keys already written for this date, so a re-run of the same day reproduces its events."""
+    if not path.exists():
+        return set()
+    keys: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            d = json.loads(line)
+            keys.add(f"{d['id']}@{d['version']}")
+    return keys
+
+
 def run_ingest(
-    root: Path,
-    date_str: str,
-    *,
-    dry_run: bool = False,
-    skip_prereqs: bool = False,
-) -> tuple[list[Event], dict]:
-    """Normalize the MCP results staged by /cc-daily-sync (state/raw/mcp/<date>/), plus local meeting notes and the
-    daily note. Writes events, brief and a pending cursor patch."""
-    if not skip_prereqs:
-        report = run_checks(root)
-        if report.hard_fail:
-            raise RuntimeError("Prerequisites failed; run /cc-check-prereqs and fix hard failures")
+    root: Path, date_str: str, *, dry_run: bool = False, skip_prereqs: bool = False
+) -> tuple[list[Event], dict[str, Any]]:
+    if not skip_prereqs and run_checks(root).hard_fail:
+        raise RuntimeError("Prerequisites failed; run /cc-check-prereqs and fix hard failures")
 
     config = load_config(root)
     tz = config.get("timezone", "UTC")
-    since, until = parse_day(date_str, tz)
-    since = since - timedelta(hours=int(config.get("overlap_hours", 36)))
+    day_start, until = parse_day(date_str, tz)
+    since = day_start - timedelta(hours=int(config.get("overlap_hours", 36)))
     ctx = FetchContext(root=root, config=config, since=since, until=until)
-    login = (config.get("identities") or {}).get("github_login", "")
 
-    all_events, health, source_counts = import_mcp(root, date_str, config)
-    for name, fn in (("meetings", fetch_meetings),):
-        evs = fn(ctx)
-        all_events.extend(evs)
-        source_counts[name] = len(evs)
-        health[name] = "ok"
-    all_events.extend(fetch_daily_note_events(ctx, date_str))
+    imp = import_mcp(root, date_str, config)
+    meetings = fetch_meetings(ctx)
+    notes = fetch_daily_note_events(ctx, date_str)
+    parsed_events = imp.events + meetings + notes
+    parsed = Counter(e.source for e in parsed_events)
 
-    # Events after the end of the logged day belong to a later day's log. Leave them out (and unseen) so they are
-    # not attributed to this day or hidden from their own. Earlier overlap events stay; dedupe handles repeats.
-    all_events = [e for e in all_events if _parse_when(e.when) <= until]
+    dropped = list(imp.drops)
+
+    def drop(events: list[Event], reason: str) -> None:
+        dropped.extend({"id": e.id, "source": e.source, "when": e.when, "reason": reason} for e in events)
+
+    # Events after the end of the logged day belong to a later day; they stay unseen for that day.
+    in_window = [e for e in parsed_events if _parse_when(e.when) <= until]
+    drop([e for e in parsed_events if _parse_when(e.when) > until], "after_window")
 
     state = load_sync_state(state_dir(root) / "sync_state.json")
-    new_events = dedupe_events(all_events, set(state.get("seen") or []))
-    for ev in new_events:
-        apply_flags(ev, login)
+    deltas = state_dir(root) / "deltas"
+    events_path = deltas / f"{date_str}.events.jsonl"
+    seen = set(state.get("seen") or []) - _existing_keys(events_path)
+    kept, already_seen = split_seen(in_window, seen)
+    drop(already_seen, "already_seen")
 
-    buckets = assign_groups(new_events)
-    link_cross_refs(buckets)
+    sources: dict[str, dict[str, Any]] = {}
+    for src in [*QUERIES, *LOCAL_SOURCES]:
+        counts = Counter(d["reason"] for d in dropped if d["source"] == src)
+        sources[src] = {
+            "health": imp.health[src] if src in imp.health else ("ok" if parsed[src] or src == "meeting" else "absent"),
+            "parsed": parsed[src] + counts["bot"] + counts["self_dm"],
+            "dropped": {r: counts[r] for r in ("bot", "self_dm", "after_window", "already_seen") if counts[r]},
+            "kept": sum(1 for e in kept if e.source == src),
+        }
 
-    note_text = read_daily_note(root, date_str)
-    window = {"since": since.isoformat(), "until": until.isoformat(), "timezone": tz}
-    brief = build_brief(
-        date_str, buckets, health, note_text, load_initiative_aliases(root), window, str(uuid.uuid4())[:8]
-    )
+    read = {
+        "schema_version": "1",
+        "date": date_str,
+        "run_id": str(uuid.uuid4())[:8],
+        "window": {"since": since.isoformat(), "until": until.isoformat(), "timezone": tz},
+        "queries": imp.queries,
+        "local_inputs": _local_inputs(root, date_str, meetings),
+        "sources": sources,
+        "dropped": dropped,
+    }
 
-    berr = validate_brief(brief)
-    if berr:
-        raise ValueError(f"Brief schema errors: {berr}")
-    qerr = verify_brief_quotes(brief, note_text, {e.id: e.to_dict() for e in new_events})
-    if qerr:
-        raise ValueError(f"Quote verification failed: {qerr}")
+    errors = [f"{e.id}: {m}" for e in kept for m in validate_event(e.to_dict())] + validate_read(read)
+    if errors:
+        raise ValueError(f"Schema errors: {errors[:5]}")
 
     if not dry_run:
-        deltas = state_dir(root) / "deltas"
-        write_events_jsonl(deltas / f"{date_str}.events.jsonl", new_events)
-        write_brief(deltas / f"{date_str}.brief.json", brief)
-        new_keys = [event_key(e) for e in new_events]
-        patch = build_pending_patch(state, merge_seen(state.get("seen") or [], new_keys), source_counts, until)
-        write_pending_patch(state_dir(root) / "pending" / "sync_state.patch.json", patch)
+        write_events_jsonl(events_path, kept)
+        write_json(deltas / f"{date_str}.read.json", read)
+        healthy = {s for s, v in sources.items() if v["health"] == "ok"}
+        patch = build_pending_patch(
+            state,
+            merge_seen(state.get("seen") or [], [event_key(e) for e in kept]),
+            {s: v["kept"] for s, v in sources.items()},
+            healthy,
+            until,
+        )
+        write_json(state_dir(root) / "pending" / "sync_state.patch.json", patch)
 
-    return new_events, brief
+    return kept, read

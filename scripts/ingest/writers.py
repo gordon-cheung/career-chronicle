@@ -18,9 +18,5 @@ def write_events_jsonl(path: Path, events: list[Event]) -> None:
     atomic_write_text(path, "\n".join(lines) + ("\n" if lines else ""))
 
 
-def write_brief(path: Path, brief: dict) -> None:
-    atomic_write_text(path, json.dumps(brief, indent=2, ensure_ascii=False))
-
-
-def write_pending_patch(path: Path, patch: dict) -> None:
-    atomic_write_text(path, json.dumps(patch, indent=2))
+def write_json(path: Path, doc: dict) -> None:
+    atomic_write_text(path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")

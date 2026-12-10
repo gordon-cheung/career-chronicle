@@ -9,19 +9,13 @@ def event_key(ev: Event) -> str:
     return f"{ev.id}@{ev.version}"
 
 
-def dedupe_events(
-    events: list[Event],
-    seen: set[str],
-) -> list[Event]:
-    out: list[Event] = []
-    new_seen: list[str] = []
+def split_seen(events: list[Event], seen: set[str]) -> tuple[list[Event], list[Event]]:
+    """Return (new events, events already seen)."""
+    new: list[Event] = []
+    old: list[Event] = []
     for ev in events:
-        k = event_key(ev)
-        if k in seen:
-            continue
-        out.append(ev)
-        new_seen.append(k)
-    return out
+        (old if event_key(ev) in seen else new).append(ev)
+    return new, old
 
 
 def merge_seen(seen_list: list[str], new_keys: list[str]) -> list[str]:

@@ -1,7 +1,52 @@
 {
   "schema_version": "1",
-  "last_success_run": null,
-  "sources": {},
-  "seen": [],
-  "first_seen": {}
+  "last_success_run": "2026-12-10T06:00:00Z",
+  "sources": {
+    "github": {
+      "last_event_count": 4,
+      "cursor": "2026-12-10T06:00:00Z"
+    },
+    "jira": {
+      "last_event_count": 2,
+      "cursor": "2026-12-10T06:00:00Z"
+    },
+    "confluence": {
+      "last_event_count": 0,
+      "cursor": "2026-12-10T06:00:00Z"
+    },
+    "slack": {
+      "last_event_count": 14
+    },
+    "meeting": {
+      "last_event_count": 0,
+      "cursor": "2026-12-10T06:00:00Z"
+    },
+    "self": {
+      "last_event_count": 1,
+      "cursor": "2026-12-10T06:00:00Z"
+    }
+  },
+  "seen": [
+    "gh:pr:benevity-internal/benevity-teams-app:1006@900732a4a914c9e7",
+    "gh:pr:benevity-internal/benevity-teams-app:999@f9ceaff379f99d0a",
+    "gh:pr:benevity-internal/benevity-teams-app:995@c55bfc0d366c1a0b",
+    "gh:pr:benevity-internal/benevity-ui:1789@3595f6fbfc2035bf",
+    "jira:ENG-21360@96074b335f0deb5c",
+    "jira:ENG-20323@cda5923d33ce8f57",
+    "slack:2bae44594f79@0c1746c13732f967",
+    "slack:35af82d0a002@38d5a7262221a886",
+    "slack:847566ebb10c@140075e6d166b756",
+    "slack:8e5ab2555989@d8a6d8cfa3e9cb46",
+    "slack:0cff0d01931e@2ce44674a454318b",
+    "slack:7bbc6c094596@c629e6d970160b2c",
+    "slack:bd95e0cff98f@895b6ecbbd2ec45f",
+    "slack:fe1ec44601ae@623947a92e62dff1",
+    "slack:1e640d7dc276@7c5a0c402c563eaa",
+    "slack:771b18e735d4@4e295cdba3880ac4",
+    "slack:1749fa24519c@68a1e440a05f8355",
+    "slack:c2ce03de8e4b@a8709111fb05f7e2",
+    "slack:af5de21fd600@aad3eef60161f18d",
+    "slack:b82aead1b308@ac6e3d7ce56748de",
+    "self:daily-note:2026-12-09@8a296e329b6c95e0"
+  ]
 }

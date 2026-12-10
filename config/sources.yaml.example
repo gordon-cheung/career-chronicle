@@ -18,9 +18,3 @@ slack:
 
 meetings:
   inbox_dir: inbox/meetings
-
-research:
-  grafana_stack: ""
-  max_queries_per_initiative: 12
-  retry_weeks: 2
-  max_attempts: 3

@@ -10,7 +10,6 @@ DEFAULT_STATE = {
     "last_success_run": None,
     "sources": {},
     "seen": [],
-    "first_seen": {},
 }
 
 
@@ -30,13 +29,19 @@ def save_sync_state(path: Path, state: dict[str, Any]) -> None:
 def build_pending_patch(
     state: dict[str, Any],
     new_seen: list[str],
-    source_counts: dict[str, int],
+    kept_counts: dict[str, int],
+    healthy_sources: set[str],
     until: datetime,
 ) -> dict[str, Any]:
+    """Cursors advance only for sources whose health is ok. Counts are events kept, after all filters."""
     patch = json.loads(json.dumps(state))
+    patch.pop("first_seen", None)
     patch["seen"] = new_seen
-    patch["last_success_run"] = until.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    for src, count in source_counts.items():
-        patch["sources"].setdefault(src, {})["cursor"] = patch["last_success_run"]
-        patch["sources"][src]["last_event_count"] = count
+    stamp = until.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    patch["last_success_run"] = stamp
+    for src, count in kept_counts.items():
+        entry = patch["sources"].setdefault(src, {})
+        entry["last_event_count"] = count
+        if src in healthy_sources:
+            entry["cursor"] = stamp
     return patch

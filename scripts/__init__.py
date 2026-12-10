@@ -1,3 +1,1 @@
-"""Career Chronicle — work log and brag document agent."""
-
-__version__ = "0.1.0"
+"""Career Chronicle: deterministic helpers for Step 1 (ingestion). See docs/process.md."""

@@ -1,6 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://career-chronicle.local/schemas/sync_state.schema.json",
+  "title": "SyncState",
+  "description": "state/sync_state.json. Changed only by commit-state.",
   "type": "object",
   "required": ["schema_version", "sources", "seen"],
   "properties": {
@@ -19,12 +21,7 @@
     "seen": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Recent id@version keys for dedupe"
-    },
-    "first_seen": {
-      "type": "object",
-      "additionalProperties": { "type": "string" },
-      "description": "repo or space -> ISO date first touched"
+      "description": "id@version keys already ingested. Newest first, capped at 5000."
     }
   }
 }

@@ -31,14 +31,10 @@ class PrereqReport:
     def hard_fail(self) -> bool:
         return any(r.severity == "fail" for r in self.results)
 
+
 def _run(cmd: list[str], timeout: int = 30) -> tuple[int, str, str]:
     try:
-        p = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return p.returncode, p.stdout.strip(), p.stderr.strip()
     except FileNotFoundError:
         return 127, "", "command not found"
@@ -65,21 +61,16 @@ def load_sources_config(root: Path) -> tuple[dict | None, CheckResult | None]:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as e:
         return None, CheckResult("config:sources", "fail", f"Invalid YAML: {e}")
-    identities = data.get("identities") or {}
-    missing = [k for k in ("github_login",) if not identities.get(k)]
+    missing = [k for k in ("github_login",) if not (data.get("identities") or {}).get(k)]
     if missing:
-        return data, CheckResult(
-            "config:identities",
-            "fail",
-            f"identities missing: {', '.join(missing)}",
-        )
+        return data, CheckResult("config:identities", "fail", f"identities missing: {', '.join(missing)}")
     return data, None
 
 
 def check_sync_state(root: Path) -> CheckResult:
     path = state_dir(root) / "sync_state.json"
     if not path.exists():
-        return CheckResult("state:sync", "warn", "No sync_state.json yet (will be created on first run)")
+        return CheckResult("state:sync", "warn", "No sync_state.json yet (created on first commit-state)")
     try:
         json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
@@ -88,19 +79,17 @@ def check_sync_state(root: Path) -> CheckResult:
 
 
 def check_pending_patch(root: Path) -> CheckResult:
-    pending = state_dir(root) / "pending" / "sync_state.patch.json"
-    if pending.exists():
+    if (state_dir(root) / "pending" / "sync_state.patch.json").exists():
         return CheckResult(
             "state:pending",
             "fail",
-            "Stale pending cursor patch — previous run may not have finished (commit_state or discard)",
+            "Stale pending patch: the previous run did not finish. Run commit-state or delete the patch.",
         )
     return CheckResult("state:pending", "ok", "No stale pending patch")
 
 
 def check_mcp_identities(root: Path) -> CheckResult:
-    """MCP is the primary transport. The script cannot call MCP, so it only checks the ids the skill needs.
-    The skill itself verifies that each MCP is authenticated (see /cc-check-prereqs)."""
+    """The script cannot call MCP. It checks the ids the queries need; the skill checks authentication."""
     cfg, _ = load_sources_config(root)
     ids = (cfg or {}).get("identities") or {}
     missing = [k for k in ("atlassian_cloud_id", "slack_user_id") if not ids.get(k)]
@@ -109,27 +98,19 @@ def check_mcp_identities(root: Path) -> CheckResult:
     return CheckResult("mcp:identities", "ok", "cloud id and Slack user id configured")
 
 
-def check_volume_baseline(root: Path) -> CheckResult:
-    """Warn if last brief health showed low counts (placeholder if no history)."""
-    deltas = state_dir(root) / "deltas"
-    if not deltas.exists():
-        return CheckResult("baseline:volume", "ok", "No prior deltas")
-    briefs = sorted(deltas.glob("*.brief.json"), reverse=True)
-    if not briefs:
-        return CheckResult("baseline:volume", "ok", "No prior briefs")
+def check_last_read(root: Path) -> CheckResult:
+    """Warn when the most recent read manifest shows a source that was not ok."""
+    manifests = sorted((state_dir(root) / "deltas").glob("*.read.json"), reverse=True)
+    if not manifests:
+        return CheckResult("state:last-read", "ok", "No previous read manifest")
     try:
-        last = json.loads(briefs[0].read_text(encoding="utf-8"))
-        health = last.get("health") or {}
-        warns = [k for k, v in health.items() if not v.startswith("ok")]
-        if warns:
-            return CheckResult(
-                "baseline:volume",
-                "warn",
-                f"Last run had source issues: {', '.join(warns)}",
-            )
+        sources = json.loads(manifests[0].read_text(encoding="utf-8")).get("sources") or {}
     except (json.JSONDecodeError, OSError):
-        pass
-    return CheckResult("baseline:volume", "ok", "Last brief readable")
+        return CheckResult("state:last-read", "warn", f"{manifests[0].name} unreadable")
+    bad = [k for k, v in sources.items() if k not in ("meeting", "self") and not v.get("health", "").startswith("ok")]
+    if bad:
+        return CheckResult("state:last-read", "warn", f"{manifests[0].name}: sources not ok: {', '.join(bad)}")
+    return CheckResult("state:last-read", "ok", f"{manifests[0].name}: all sources ok")
 
 
 def run_checks(root: Path | None = None) -> PrereqReport:
@@ -145,25 +126,22 @@ def run_checks(root: Path | None = None) -> PrereqReport:
     report.results.append(check_sync_state(root))
     report.results.append(check_pending_patch(root))
     report.results.append(check_mcp_identities(root))
-    report.results.append(check_volume_baseline(root))
+    report.results.append(check_last_read(root))
     return report
 
 
 def print_report(report: PrereqReport) -> int:
     for r in report.results:
-        tag = r.severity.upper()
-        print(f"[{tag}] {r.name}: {r.message}")
+        print(f"[{r.severity.upper()}] {r.name}: {r.message}")
     if report.hard_fail:
-        print("\nHard failure — ingestion must not start.")
+        print("\nHard failure: ingestion must not start.")
         return 1
-    print("\nPrerequisites OK (warnings may appear in brief health).")
+    print("\nPrerequisites OK.")
     return 0
 
 
 def main() -> None:
-    root = repo_root()
-    code = print_report(run_checks(root))
-    sys.exit(code)
+    sys.exit(print_report(run_checks()))
 
 
 if __name__ == "__main__":
