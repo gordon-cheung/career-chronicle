@@ -239,9 +239,23 @@ def parse_slack(payload: dict[str, Any], query: str, include_self_dm: bool = Fal
 def _rollup(statuses: list[str]) -> str:
     if all(s == "ok" for s in statuses):
         return "ok"
-    if any(s == "ok" for s in statuses):
+    if any(s == "ok" or s.startswith("truncated") for s in statuses):
         return "partial"
     return "failed" if any(s.startswith("failed") for s in statuses) else "missing"
+
+
+def _truncated(source: str, payload: Any) -> bool:
+    """True when the tool says more results exist than the saved page holds."""
+    if not isinstance(payload, dict):
+        return False
+    if source == "github":
+        return int(payload.get("total_count") or 0) > len(payload.get("items") or [])
+    data = payload.get("data", payload)
+    if source == "jira":
+        return isinstance(data, dict) and data.get("isLast") is False
+    if source == "confluence":
+        return isinstance(data, dict) and bool((data.get("_links") or {}).get("next"))
+    return "cursor" in str(payload.get("pagination_info", "")).lower()
 
 
 def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> tuple[list[Event], dict[str, str], dict[str, int]]:
@@ -282,7 +296,7 @@ def import_mcp(root: Path, date_str: str, config: dict[str, Any]) -> tuple[list[
             for ev in evs:
                 _merge(events, ev)
             n += len(evs)
-            statuses.append("ok")
+            statuses.append(f"truncated: {name} has more pages" if _truncated(source, payload) else "ok")
         counts[source] = n
         health[source] = _rollup(statuses)
         if health[source] != "ok":
