@@ -19,6 +19,11 @@ slack:
 meetings:
   inbox_dir: inbox/meetings
 
+agent_chats:
+  enabled: true
+  cursor_projects_dir: ~/.cursor/projects
+  claude_projects_dir: ~/.claude/projects
+
 trace:
   retention_days: 30
   slack_max_chars: 2000

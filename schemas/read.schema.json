@@ -45,7 +45,7 @@
         "required": ["kind", "path", "status"],
         "additionalProperties": false,
         "properties": {
-          "kind": { "enum": ["note", "meeting"] },
+          "kind": { "enum": ["note", "meeting", "agent_chat"] },
           "path": { "type": "string" },
           "status": { "enum": ["present", "absent"] },
           "sha256": { "type": ["string", "null"] }

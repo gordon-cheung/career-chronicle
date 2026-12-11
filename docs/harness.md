@@ -45,6 +45,7 @@ flowchart TD
     N --> G
     S --> G
     M["inbox/meetings/ (optional)"] --> G
+    AC["Cursor and Claude transcripts<br/>agent_chats in config"] --> G
 
     G --> E["state/deltas/DATE.events.jsonl"]
     G --> R["state/deltas/DATE.read.json"]

@@ -56,6 +56,7 @@ and record what was read. Step 1 MUST NOT judge relevance, group, label or summa
 | MCP results | produced by the queries in `.cursor/skills/cc-step-ingest/references/queries.md` | yes |
 | Daily note | `inbox/daily/<date>.md` | no |
 | Meeting notes | `inbox/meetings/` | no |
+| Agent chats (Cursor, Claude Code) | paths in `config/sources.yaml` → `agent_chats` | no |
 | Dedupe memory | `state/sync_state.json` | no (created by `commit-state`) |
 
 ### 4.3 Procedure
@@ -77,7 +78,8 @@ and record what was read. Step 1 MUST NOT judge relevance, group, label or summa
   `slack.include_self_dm` is true.
 - Source health values: `ok`, `partial (...)`, `missing`, `failed (...)`, `absent` (local input not present). A source
   MUST be `partial` when its result reports more pages than were staged.
-- Text MUST be redacted and truncated before it is written.
+- Text MUST be redacted before it is written. Remote-source fields MAY be truncated; agent-chat transcripts are
+  stored in full (redacted) for the session.
 - `ingest` MUST validate every event against `schemas/event.schema.json` and the manifest against
   `schemas/read.schema.json`, and MUST write nothing on a validation error.
 

@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "id": { "type": "string", "minLength": 1, "description": "Stable per source object, for example gh:pr:<owner/repo>:<number>." },
-    "source": { "type": "string", "enum": ["github", "jira", "confluence", "slack", "meeting", "self"] },
+    "source": { "type": "string", "enum": ["github", "jira", "confluence", "slack", "meeting", "self", "cursor", "claude"] },
     "kind": {
       "type": "string",
       "enum": ["code_change", "review_given", "design_doc", "discussion", "meeting", "other"]

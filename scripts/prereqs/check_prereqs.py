@@ -98,6 +98,25 @@ def check_mcp_identities(root: Path) -> CheckResult:
     return CheckResult("mcp:identities", "ok", "cloud id and Slack user id configured")
 
 
+def check_agent_chat_roots(root: Path) -> CheckResult:
+    cfg, _ = load_sources_config(root)
+    chats = (cfg or {}).get("agent_chats") or {}
+    if chats.get("enabled") is False:
+        return CheckResult("local:agent-chats", "ok", "agent_chats disabled in config")
+    cursor = Path(chats.get("cursor_projects_dir") or "~/.cursor/projects").expanduser()
+    claude = Path(chats.get("claude_projects_dir") or "~/.claude/projects").expanduser()
+    missing = [name for name, path in (("cursor", cursor), ("claude", claude)) if not path.is_dir()]
+    if len(missing) == 2:
+        return CheckResult(
+            "local:agent-chats",
+            "warn",
+            "Neither agent_chats root exists; cursor and claude sources will be absent",
+        )
+    if missing:
+        return CheckResult("local:agent-chats", "warn", f"agent_chats root missing: {', '.join(missing)}")
+    return CheckResult("local:agent-chats", "ok", "agent_chats roots present")
+
+
 def check_last_read(root: Path) -> CheckResult:
     """Warn when the most recent read manifest shows a source that was not ok."""
     manifests = sorted((state_dir(root) / "deltas").glob("*.read.json"), reverse=True)
@@ -107,7 +126,15 @@ def check_last_read(root: Path) -> CheckResult:
         sources = json.loads(manifests[0].read_text(encoding="utf-8")).get("sources") or {}
     except (json.JSONDecodeError, OSError):
         return CheckResult("state:last-read", "warn", f"{manifests[0].name} unreadable")
-    bad = [k for k, v in sources.items() if k not in ("meeting", "self") and not v.get("health", "").startswith("ok")]
+    optional_local = frozenset({"meeting", "self", "cursor", "claude"})
+
+    def _bad(key: str, health: str) -> bool:
+        h = health or ""
+        if h == "absent" and key in optional_local:
+            return False
+        return not h.startswith("ok")
+
+    bad = [k for k, v in sources.items() if _bad(k, v.get("health", ""))]
     if bad:
         return CheckResult("state:last-read", "warn", f"{manifests[0].name}: sources not ok: {', '.join(bad)}")
     return CheckResult("state:last-read", "ok", f"{manifests[0].name}: all sources ok")
@@ -126,6 +153,7 @@ def run_checks(root: Path | None = None) -> PrereqReport:
     report.results.append(check_sync_state(root))
     report.results.append(check_pending_patch(root))
     report.results.append(check_mcp_identities(root))
+    report.results.append(check_agent_chat_roots(root))
     report.results.append(check_last_read(root))
     return report
 

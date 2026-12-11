@@ -1,6 +1,6 @@
 """Step 1 (ingestion). See docs/process.md.
 
-Inputs : state/raw/mcp/<date>/ (staged by the cc-step-ingest skill), inbox/daily/<date>.md, inbox/meetings/.
+Inputs : state/raw/mcp/<date>/ (staged by the cc-step-ingest skill), inbox/daily/<date>.md, inbox/meetings/, agent chats.
 Outputs: state/deltas/<date>.events.jsonl, state/deltas/<date>.read.json, state/pending/sync_state.patch.json.
 """
 
@@ -19,7 +19,7 @@ import yaml
 
 from scripts.prereqs.check_prereqs import run_checks
 from scripts.ingest.dedupe import event_key, merge_seen, split_seen
-from scripts.ingest.fetchers import FetchContext, fetch_daily_note_events, fetch_meetings
+from scripts.ingest.fetchers import FetchContext, fetch_agent_chats, fetch_daily_note_events, fetch_meetings
 from scripts.ingest.fetchers.mcp_import import QUERIES, import_mcp
 from scripts.ingest.models import Event
 from scripts.ingest.sync_state import build_pending_patch, load_sync_state
@@ -27,7 +27,7 @@ from scripts.ingest.writers import write_events_jsonl, write_json
 from scripts.common.paths import config_dir, state_dir
 from scripts.common.validate import validate_event, validate_read
 
-LOCAL_SOURCES = ("meeting", "self")
+LOCAL_SOURCES = ("meeting", "self", "cursor", "claude")
 
 
 def load_config(root: Path) -> dict[str, Any]:
@@ -50,7 +50,12 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _local_inputs(root: Path, date_str: str, meetings: list[Event]) -> list[dict[str, Any]]:
+def _local_inputs(
+    root: Path,
+    date_str: str,
+    meetings: list[Event],
+    agent_inputs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     note = root / "inbox" / "daily" / f"{date_str}.md"
     items: list[dict[str, Any]] = [
         {
@@ -70,6 +75,7 @@ def _local_inputs(root: Path, date_str: str, meetings: list[Event]) -> list[dict
                 "sha256": _sha256(path) if path.exists() else None,
             }
         )
+    items.extend(agent_inputs)
     return items
 
 
@@ -101,7 +107,8 @@ def run_ingest(
     imp = import_mcp(root, date_str, config, snapshot=not dry_run, historical=date_str < today)
     meetings = fetch_meetings(ctx)
     notes = fetch_daily_note_events(ctx, date_str)
-    parsed_events = imp.events + meetings + notes
+    agent_events, agent_inputs, agent_health = fetch_agent_chats(ctx)
+    parsed_events = imp.events + meetings + notes + agent_events
     parsed = Counter(e.source for e in parsed_events)
 
     dropped = list(imp.drops)
@@ -124,7 +131,11 @@ def run_ingest(
     for src in [*QUERIES, *LOCAL_SOURCES]:
         counts = Counter(d["reason"] for d in dropped if d["source"] == src)
         sources[src] = {
-            "health": imp.health[src] if src in imp.health else ("ok" if parsed[src] or src == "meeting" else "absent"),
+            "health": (
+                imp.health.get(src)
+                or agent_health.get(src)
+                or ("ok" if parsed[src] or src == "meeting" else "absent")
+            ),
             "parsed": parsed[src] + counts["bot"] + counts["self_dm"],
             "dropped": {r: counts[r] for r in ("bot", "self_dm", "after_window", "already_seen") if counts[r]},
             "kept": sum(1 for e in kept if e.source == src),
@@ -136,7 +147,7 @@ def run_ingest(
         "run_id": str(uuid.uuid4())[:8],
         "window": {"since": since.isoformat(), "until": until.isoformat(), "timezone": tz},
         "queries": imp.queries,
-        "local_inputs": _local_inputs(root, date_str, meetings),
+        "local_inputs": _local_inputs(root, date_str, meetings, agent_inputs),
         "sources": sources,
         "dropped": dropped,
     }

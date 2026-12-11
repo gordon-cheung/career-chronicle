@@ -18,3 +18,5 @@ Run `/cc-daily-sync` for a real day, then check `state/deltas/<date>.events.json
 6. Re-running `ingest` for the same date, before `commit-state`, produces the same events.
 7. No secret, token or customer data appears in any event `text`.
 8. `local_inputs[]` lists the note with its `sha256` when `inbox/daily/<date>.md` exists.
+9. `sources.cursor` and `sources.claude` report health (`ok` when the configured root exists, `absent` when missing).
+   Session events may have large `text` (full redacted chat). `local_inputs[]` may include `kind: agent_chat` paths.

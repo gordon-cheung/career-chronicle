@@ -12,7 +12,7 @@ Spec: `docs/process.md`, section "Step 1". Rules: `AGENTS.md`. Run from the repo
 
 | | |
 |---|---|
-| Inputs | `config/sources.yaml`, `inbox/daily/DATE.md` (optional), `inbox/meetings/` (optional), MCP servers |
+| Inputs | `config/sources.yaml`, `inbox/daily/DATE.md` (optional), `inbox/meetings/` (optional), local agent chats (`agent_chats` in config), MCP servers |
 | Outputs | `state/raw/mcp/DATE/*`, `state/deltas/DATE.events.jsonl`, `state/deltas/DATE.read.json`, `state/pending/sync_state.patch.json` |
 | Stop when | `/cc-check-prereqs` has a FAIL, or the ingest command exits non-zero |
 | Out of scope | Judging relevance, grouping, flags, work log text. Do not do them. |
@@ -43,7 +43,8 @@ Hooks (`.cursor/hooks.json`) capture MCP payloads to `state/raw/trace/` automati
    ```
 
    `ARGS_JSON` is the exact arguments object passed to the tool. Do not read staged result files into chat.
-3. **Normalize.** `.venv/bin/python -m scripts ingest --date DATE`
+3. **Normalize.** `.venv/bin/python -m scripts ingest --date DATE` (also reads Cursor/Claude transcripts from
+   `agent_chats` paths; no MCP step).
 4. **Verify.** `state/deltas/DATE.events.jsonl` and `DATE.read.json` exist and validate.
 5. **Report** per source health, counts, non-`ok` queries, zero `slack-mentions`, and output paths.
 
