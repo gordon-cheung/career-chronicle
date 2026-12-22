@@ -215,7 +215,7 @@ their open questions, and `inbox/answers/<date>.md`.
    - turns Step 2 gaps and the draft's open questions into questions (an existing question with the same initiative,
      type and wording is reused, even when resolved);
    - renders `worklog/YYYY/<date>.md`, the touched cards, `memory/open-questions.json`, `memory/context.md` and
-     `worklog/brag.md`;
+     `worklog/brag.md`; the day file groups its entries under one heading per initiative;
    - writes `state/deltas/<date>.synth.json` and `state/pending/memory.patch.json`.
 4. `commit-state` applies the patch.
 

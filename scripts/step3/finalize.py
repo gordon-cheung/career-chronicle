@@ -180,6 +180,12 @@ def apply_answers(qdoc: dict[str, Any], answers: dict[str, str], date_str: str) 
     return applied
 
 
+def _tags(c: dict[str, Any], crit: Criteria) -> str:
+    tags = [] if c["impact_kind"] == "unclear" else [c["impact_kind"].capitalize()]
+    tags += [", ".join(w.capitalize() for w in c["work_type"]), crit.radius_label(c["radius"])]
+    return ", ".join(tags + (["Stretch"] if c.get("stretch") else []))
+
+
 def render_day(date_str: str, discern: dict[str, Any], synth: dict[str, Any], events: dict[str, dict[str, Any]],
                cards: dict[str, Card], crit: Criteria, qdoc: dict[str, Any]) -> str:
     kept = {c["id"]: c for c in discern["clusters"] if c["decision"] == "keep"}
@@ -187,26 +193,31 @@ def render_day(date_str: str, discern: dict[str, Any], synth: dict[str, Any], ev
     out = [f"# {date_str}", "",
            f"_{acc['events']} events: {acc['kept_events']} kept in {len(kept)} entries, "
            f"{acc['discarded_events'] + acc['rule_discarded']} discarded._", ""]
+    by_initiative: dict[str, list[dict[str, Any]]] = {}
     for e in synth["entries"]:
-        c = kept[e["cluster"]]
-        name = cards[initiative_id(c["initiative"])].name if initiative_id(c["initiative"]) in cards else c["initiative"]
-        comps = ", ".join(x["id"] + (f" ({crit.next_level})" if x["next_level"] else "") for x in c.get("competencies", []))
-        out += [f"## {e['headline']}", "",
-                f"_{name}; {ROLE_LABELS.get(c['role'], c['role'])}; radius: {crit.radius_label(c['radius'])}; "
-                f"{', '.join(c['work_type'])}_", "",
-                f"- **What I did:** {e['what_i_did']}"]
-        if e.get("why"):
-            out.append(f"- **Why:** {e['why']}")
-        out.append(f"- **Result:** {e['result']}" if e.get("result") else f"- **Result:** TODO: {e.get('result_gap')}")
-        out.append(f"- **How:** {e['how']}" if e.get("how") else f"- **How:** TODO: {e.get('how_gap')}")
-        if comps:
-            out.append(f"- **Competencies:** {comps}")
-        for q in e.get("quotes") or []:
-            out.append(f"- > “{q['quote']}” ({q['event_id']})")
-        for f in c.get("feedback", []):
-            out.append(f"- **Feedback** from {f['from']} ({f['kind']}): “{f['words']}”")
-        links = [f"[{events[x]['source']}]({events[x]['url']})" for x in e["cites"] if x in events and events[x].get("url")]
-        out += ([f"- **Evidence:** {', '.join(links)}"] if links else []) + [""]
+        by_initiative.setdefault(initiative_id(kept[e["cluster"]]["initiative"]), []).append(e)
+    for iid, entries in by_initiative.items():
+        out += [f"## {cards[iid].name if iid in cards else kept[entries[0]['cluster']]['initiative']}", ""]
+        for e in entries:
+            c = kept[e["cluster"]]
+            comps = ", ".join(x["id"] + (f" ({crit.next_level})" if x["next_level"] else "")
+                              for x in c.get("competencies", []))
+            out += [f"### {e['headline']} ({_tags(c, crit)})", "",
+                    f"_Role: {ROLE_LABELS.get(c['role'], c['role'])}_", "",
+                    f"- **What I did:** {e['what_i_did']}"]
+            if e.get("why"):
+                out.append(f"- **Why:** {e['why']}")
+            out.append(f"- **Result:** {e['result']}" if e.get("result") else f"- **Result:** TODO: {e.get('result_gap')}")
+            out.append(f"- **How:** {e['how']}" if e.get("how") else f"- **How:** TODO: {e.get('how_gap')}")
+            if comps:
+                out.append(f"- **Competencies:** {comps}")
+            for q in e.get("quotes") or []:
+                out.append(f"- > “{q['quote']}” ({q['event_id']})")
+            for f in c.get("feedback", []):
+                out.append(f"- **Feedback** from {f['from']} ({f['kind']}): “{f['words']}”")
+            links = [f"[{events[x]['source']}]({events[x]['url']})" for x in e["cites"]
+                     if x in events and events[x].get("url")]
+            out += ([f"- **Evidence:** {', '.join(links)}"] if links else []) + [""]
     if not synth["entries"]:
         out += ["_Nothing kept today._", ""]
     asks = {q["id"]: q for q in qdoc["questions"]}

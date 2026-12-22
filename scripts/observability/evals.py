@@ -123,6 +123,8 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
         day = f"worklog/{d[:4]}/{d}.md"
         for rel in (day, "memory/open-questions.json", "memory/context.md", "worklog/brag.md"):
             _check(f"commit writes {rel}", rel in written, failures)
+        outline = [ln for ln in (root / day).read_text(encoding="utf-8").splitlines() if ln.startswith("#")]
+        _check("day file is grouped by initiative", outline == case["expect_day_outline"], failures, f"got {outline}")
         card_path = root / "memory" / "initiatives" / "export-reliability.md"
         _check("new initiative card created", card_path.exists(), failures)
         brag = (root / "worklog" / "brag.md").read_text(encoding="utf-8")

@@ -90,6 +90,14 @@
     {"name": "cites outside the cluster", "path": "entries/1/cites", "value": ["github:pr:example-org/example-repo#101"], "expect": "not an allowed source"},
     {"name": "entry missing", "path": "entries/1", "delete": true, "expect": "needs exactly one entry"}
   ],
+  "expect_day_outline": [
+    "# 2026-12-01",
+    "## Export job reliability",
+    "### Fixed intermittent export job failures (Product, Produce, work cell / initiative)",
+    "## Auth middleware refactor",
+    "### Reviewed the auth middleware refactor (Platform, Organize, own tasks)",
+    "## New open questions"
+  ],
   "answers": "Q1: ACTUAL: 3.8s p95 in production for the week after release.\n",
   "gap": {
     "initiative": "export-reliability",

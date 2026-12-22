@@ -2,6 +2,10 @@
 
 `state/raw/step3/DATE/draft.json`. Schema: `schemas/synth.schema.json` (`entries`, `cards`, `open_questions`).
 
+`synthesize` groups the rendered day file by initiative: one `##` section per initiative, and under it one `###` entry
+per kept cluster, tagged with the cluster's impact kind, work types, radius and stretch. Grouping happens in the
+renderer, so the draft shape stays the same: still one entry per kept cluster, and a headline without tags.
+
 ```json
 {
   "entries": [
