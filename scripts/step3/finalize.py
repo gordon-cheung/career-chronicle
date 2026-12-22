@@ -1,4 +1,4 @@
-"""Step 3 finalizer: validate the model's draft, render the day, and stage everything as one memory patch.
+"""Step 3 finalizer: validate the model's draft, render the worklog, and stage everything as one memory patch.
 
 Writes state/deltas/<date>.synth.json and state/pending/memory.patch.json. commit-state applies the patch.
 """
@@ -16,20 +16,16 @@ from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
 from scripts.ingest.writers import write_json
 from scripts.memory.patch import write_patch
-from scripts.memory.render import load_deltas, render_brag, render_context
+from scripts.memory.render import ROLE_LABELS, load_deltas, render_brag, render_context, render_log
 from scripts.memory.store import (
-    Card, add_question, answered_impact_lines, dump_questions, load_answers, load_cards, load_questions, new_card,
-    render_card,
+    UNCATEGORIZED, Card, add_question, answered_impact_lines, dump_questions, initiative_id, load_answers, load_cards,
+    load_questions, new_card, render_card,
 )
 from scripts.step2.finalize import DraftError
 from scripts.step2.refs import JIRA_KEY
-from scripts.step3.prep import initiative_id, load_discern, step3_dir, synth_path
+from scripts.step3.prep import load_discern, step3_dir, synth_path
 from scripts.step2.prep import load_events
 
-ROLE_LABELS = {
-    "sole_owner": "sole owner", "lead": "lead", "core_contributor": "core contributor",
-    "contributor": "contributor", "reviewer": "reviewer", "consumer": "consumer",
-}
 MAX_ALIASES = 40
 
 
@@ -70,6 +66,9 @@ def check_draft(draft: dict[str, Any], discern: dict[str, Any], events: dict[str
         by_initiative.setdefault(initiative_id(c["initiative"]), set()).update(c["events"])
     for i, card in enumerate(draft.get("cards", [])):
         label = f"cards[{i}] ({card.get('initiative', '?')})"
+        if card.get("initiative") == UNCATEGORIZED:
+            errors.append(f"{label}: {UNCATEGORIZED} work gets no card; put the detail in its entry")
+            continue
         allowed = by_initiative.get(card.get("initiative"))
         if allowed is None:
             errors.append(f"{label}: no kept cluster today belongs to this initiative")
@@ -114,7 +113,7 @@ def update_cards(cards: dict[str, Card], date_str: str, discern: dict[str, Any],
     """Apply today's clusters and card notes. Re-running a day replaces that day's dated lines, never duplicates."""
     touched: dict[str, Card] = {}
     notes = {c["initiative"]: c for c in draft.get("cards", [])}
-    kept = [c for c in discern["clusters"] if c["decision"] == "keep"]
+    kept = [c for c in discern["clusters"] if c["decision"] == "keep" and c["initiative"] != UNCATEGORIZED]
     names = {initiative_id(c["initiative"]): c["initiative_name"] for c in kept if c.get("initiative_name")}
     for c in kept:
         cid = initiative_id(c["initiative"])
@@ -180,56 +179,6 @@ def apply_answers(qdoc: dict[str, Any], answers: dict[str, str], date_str: str) 
     return applied
 
 
-def _tags(c: dict[str, Any], crit: Criteria) -> str:
-    tags = [] if c["impact_kind"] == "unclear" else [c["impact_kind"].capitalize()]
-    tags += [", ".join(w.capitalize() for w in c["work_type"]), crit.radius_label(c["radius"])]
-    return ", ".join(tags + (["Stretch"] if c.get("stretch") else []))
-
-
-def render_day(date_str: str, discern: dict[str, Any], synth: dict[str, Any], events: dict[str, dict[str, Any]],
-               cards: dict[str, Card], crit: Criteria, qdoc: dict[str, Any]) -> str:
-    kept = {c["id"]: c for c in discern["clusters"] if c["decision"] == "keep"}
-    acc = discern["accounting"]
-    out = [f"# {date_str}", "",
-           f"_{acc['events']} events: {acc['kept_events']} kept in {len(kept)} entries, "
-           f"{acc['discarded_events'] + acc['rule_discarded']} discarded._", ""]
-    by_initiative: dict[str, list[dict[str, Any]]] = {}
-    for e in synth["entries"]:
-        by_initiative.setdefault(initiative_id(kept[e["cluster"]]["initiative"]), []).append(e)
-    for iid, entries in by_initiative.items():
-        out += [f"## {cards[iid].name if iid in cards else kept[entries[0]['cluster']]['initiative']}", ""]
-        for e in entries:
-            c = kept[e["cluster"]]
-            comps = ", ".join(x["id"] + (f" ({crit.next_level})" if x["next_level"] else "")
-                              for x in c.get("competencies", []))
-            out += [f"### {e['headline']} ({_tags(c, crit)})", "",
-                    f"_Role: {ROLE_LABELS.get(c['role'], c['role'])}_", "",
-                    f"- **What I did:** {e['what_i_did']}"]
-            if e.get("why"):
-                out.append(f"- **Why:** {e['why']}")
-            out.append(f"- **Result:** {e['result']}" if e.get("result") else f"- **Result:** TODO: {e.get('result_gap')}")
-            out.append(f"- **How:** {e['how']}" if e.get("how") else f"- **How:** TODO: {e.get('how_gap')}")
-            if comps:
-                out.append(f"- **Competencies:** {comps}")
-            for q in e.get("quotes") or []:
-                out.append(f"- > “{q['quote']}” ({q['event_id']})")
-            for f in c.get("feedback", []):
-                out.append(f"- **Feedback** from {f['from']} ({f['kind']}): “{f['words']}”")
-            links = [f"[{events[x]['source']}]({events[x]['url']})" for x in e["cites"]
-                     if x in events and events[x].get("url")]
-            out += ([f"- **Evidence:** {', '.join(links)}"] if links else []) + [""]
-    if not synth["entries"]:
-        out += ["_Nothing kept today._", ""]
-    asks = {q["id"]: q for q in qdoc["questions"]}
-    new_qs = [asks[q] for q in synth.get("questions_added", []) if asks.get(q, {}).get("created") == date_str]
-    if new_qs:
-        out += ["## New open questions", ""] + [f"- {q['id']} ({q['type']}): {q['ask']}" for q in new_qs] + [""]
-    answered = [asks[q] for q in synth.get("answers_applied", []) if q in asks]
-    if answered:
-        out += ["## Answers applied", ""] + [f"- {q['id']}: {q['answer']} ({q['label']})" for q in answered] + [""]
-    return redact_text("\n".join(out))
-
-
 def finalize_synth(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
     out_dir = step3_dir(root, date_str)
     bundle_path, draft_path = out_dir / "bundle.json", out_dir / "draft.json"
@@ -270,16 +219,19 @@ def finalize_synth(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
         errors = check_draft(draft, discern, events, answers)
     if errors:
         raise DraftError(errors)
+    synth["event_links"] = {x: {"source": events[x]["source"], "url": events[x]["url"]}
+                            for e in synth["entries"] for x in e["cites"] if events.get(x, {}).get("url")}
 
     cards = load_cards(root)
     touched = update_cards(cards, date_str, discern, draft, events, qdoc)
     all_cards = {**cards, **touched}
     files = {f"memory/initiatives/{cid}.md": redact_text(render_card(card)) for cid, card in touched.items()}
-    files[f"worklog/{date_str[:4]}/{date_str}.md"] = render_day(date_str, discern, synth, events, all_cards, crit, qdoc)
     files["memory/open-questions.json"] = dump_questions(qdoc)
     synths = load_deltas(root, "synth", {date_str: synth})
+    discerns = load_deltas(root, "discern")
     files["memory/context.md"] = render_context(date_str, all_cards, qdoc, synths)
-    files["worklog/brag.md"] = render_brag(crit, all_cards, qdoc, load_deltas(root, "discern"), synths)
+    files["worklog/log.md"] = render_log(crit, all_cards, qdoc, discerns, synths)
+    files["worklog/brag.md"] = render_brag(crit, all_cards, qdoc, discerns, synths)
     write_json(synth_path(root, date_str), synth)
     write_patch(root, "synthesize", date_str, files)
     return synth

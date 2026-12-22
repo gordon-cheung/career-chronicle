@@ -32,5 +32,5 @@ Orchestrator. Holds no step logic. Spec: `docs/process.md`. Rules: `AGENTS.md`. 
    ```
 
 5. Reply with: per-source health from step 1 (the day is incomplete if any source was not `ok`), the accounting line
-   from step 2, the entry headlines and new open questions from step 3, and the path `worklog/YYYY/DATE.md`.
+   from step 2, the entry headlines and new open questions from step 3, and the path `worklog/log.md`.
    Mention `/cc-resolve-gaps` when open questions exist.

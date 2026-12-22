@@ -2,9 +2,11 @@
 
 `state/raw/step3/DATE/draft.json`. Schema: `schemas/synth.schema.json` (`entries`, `cards`, `open_questions`).
 
-`synthesize` groups the rendered day file by initiative: one `##` section per initiative, and under it one `###` entry
-per kept cluster, tagged with the cluster's impact kind, work types, radius and stretch. Grouping happens in the
-renderer, so the draft shape stays the same: still one entry per kept cluster, and a headline without tags.
+`synthesize` regenerates the rolling `worklog/log.md` from every day's deltas: one `##` section per initiative, newest
+activity first, with `Uncategorized` last. Each entry is `### <date>: <headline> (<tags>)`, tagged with the cluster's
+impact kind, work types, radius and stretch, newest first. The renderer adds the date, tags and evidence links, so the
+draft holds one entry per kept cluster with a plain headline. An `uncategorized` cluster gets an entry but no `cards`
+item.
 
 ```json
 {

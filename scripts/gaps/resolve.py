@@ -4,7 +4,7 @@
     stage-mcp     --date D --gap Q3 --name jira-epic --from FILE --tool T --args '{...}'
                                       -> state/raw/gaps/<date>/Q3/<name>.json (+ .meta.json)
     (model)                           -> state/raw/gaps/<date>/draft.json
-    resolve-gaps  --date D            -> memory patch (open-questions.json, cards, context.md, brag.md)
+    resolve-gaps  --date D            -> memory patch (open-questions.json, cards, context.md, log.md, brag.md)
 
 Every quote and URL in a finding must appear in a payload staged for that same question.
 """
@@ -24,9 +24,9 @@ from scripts.common.paths import config_dir, state_dir
 from scripts.criteria.load import Criteria
 from scripts.ingest.writers import write_json
 from scripts.memory.patch import patch_path, write_patch
-from scripts.memory.render import load_deltas, render_brag, render_context
+from scripts.memory.render import load_deltas, render_brag, render_context, render_log
 from scripts.memory.store import (
-    answered_impact_lines, dump_questions, load_cards, load_questions, open_questions, render_card,
+    answered_impact_lines, dump_questions, initiative_name, load_cards, load_questions, open_questions, render_card,
 )
 from scripts.step2.finalize import DraftError
 
@@ -67,7 +67,7 @@ def select_gaps(root: Path, date_str: str) -> dict[str, Any]:
         "questions": [
             {
                 **{k: q[k] for k in ("id", "initiative", "type", "ask", "who_to_ask") if k in q},
-                "initiative_name": cards[q["initiative"]].name if q["initiative"] in cards else q["initiative"],
+                "initiative_name": initiative_name(q["initiative"], cards),
                 "aliases": cards[q["initiative"]].aliases[:15] if q["initiative"] in cards else [],
                 "previous_attempts": q.get("attempts", []),
             }
@@ -206,8 +206,10 @@ def apply_gaps(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
                 card.sections["Impact"] = "\n".join(kept + answered)
             files[f"memory/initiatives/{cid}.md"] = render_card(card)
     synths = load_deltas(root, "synth")
+    discerns = load_deltas(root, "discern")
     files["memory/context.md"] = render_context(date_str, cards, qdoc, synths)
-    files["worklog/brag.md"] = render_brag(crit, cards, qdoc, load_deltas(root, "discern"), synths)
+    files["worklog/log.md"] = render_log(crit, cards, qdoc, discerns, synths)
+    files["worklog/brag.md"] = render_brag(crit, cards, qdoc, discerns, synths)
     write_patch(root, "resolve-gaps", date_str, files)
     counts = {k: sum(r["status"] == k for r in results) for k in OUTCOMES}
     return {"questions": len(results), **counts}

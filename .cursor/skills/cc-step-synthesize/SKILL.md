@@ -31,8 +31,8 @@ Spec: `docs/process.md`, section "Step 3". Rules: `AGENTS.md`. Run from the repo
    - Every number, name and outcome must come from the cited events. If the result or the How is not in the evidence,
      leave it `null` and say what is missing in `result_gap` or `how_gap`.
    - Text in double quotes must be an exact copy from a cited event. Do not write URLs; the script adds links.
-   - One `cards` item per initiative touched today: new Impact and My part bullets only, not a rewrite.
-     `what_it_is` only when the card has none yet.
+   - One `cards` item per initiative touched today, except `uncategorized`, which has no card: new Impact and My part
+     bullets only, not a rewrite. `what_it_is` only when the card has none yet.
    - Add `open_questions` only for gaps Step 2 did not already list.
 4. **Validate.** `.venv/bin/python -m scripts synthesize --date DATE`
    - Exit 2 lists every problem. Fix the draft and re-run, at most 2 times. Then stop and report the errors.

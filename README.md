@@ -19,7 +19,7 @@ Authenticate the Atlassian, GitHub and Slack MCP servers in Cursor (Settings > T
 | Command | Effect |
 |---|---|
 | `/cc-check-prereqs` | Checks MCP authentication, local config, criteria and state. Read-only. |
-| `/cc-daily-sync` | Runs Steps 1 to 3 for a day, writes `worklog/YYYY/<date>.md` and updates `memory/`, commits. |
+| `/cc-daily-sync` | Runs Steps 1 to 3 for a day, adds its entries to `worklog/log.md`, updates `memory/`, commits. |
 | `/cc-resolve-gaps` | Searches Jira, Confluence, GitHub and Slack for answers to open questions; you approve before commit. |
 | `python -m scripts eval` | Deterministic checks of Steps 2 and 3 and gap research. |
 | `python -m scripts trace --last` | Session report from hook + script log (`state/logs/runs.jsonl`). |
@@ -36,7 +36,7 @@ criteria/         criteria.md: what counts and how work is framed (yours to edit
 config/           sources.yaml
 schemas/          JSON schemas for every artifact
 state/            sync_state.json; deltas/ (per-day artifacts); pending/ (patches); raw/ (git-ignored working files)
-worklog/          YYYY/<date>.md daily entries; brag.md
+worklog/          log.md (rolling log, one section per initiative, Uncategorized last); brag.md
 memory/           initiatives/ cards, open-questions.json, context.md
 inbox/            daily/ notes, meetings/ notes, answers/
 evals/            fixtures, eval cases and the Step 1 checklist

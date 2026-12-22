@@ -17,7 +17,18 @@ from scripts.common.validate import validate_doc
 
 CARD_SECTIONS = ("What it is and why it exists", "Impact", "My part", "Evidence log", "Open gaps")
 EMPTY_MARK = "_none found yet_"
+UNCATEGORIZED = "uncategorized"
 _FRONT = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
+
+
+def initiative_id(raw: str) -> str:
+    return raw.removeprefix("new:")
+
+
+def initiative_name(iid: str, cards: dict[str, Card], fallback: str | None = None) -> str:
+    if iid == UNCATEGORIZED:
+        return "Uncategorized"
+    return cards[iid].name if iid in cards else fallback or iid
 
 
 def initiatives_dir(root: Path) -> Path:
@@ -88,7 +99,7 @@ def load_cards(root: Path) -> dict[str, Card]:
     if not d.is_dir():
         return cards
     for path in sorted(d.glob("*.md")):
-        if path.name.startswith("_"):
+        if path.name.startswith("_") or path.stem == UNCATEGORIZED:
             continue
         card = parse_card(path.stem, path.read_text(encoding="utf-8"))
         cards[card.id] = card

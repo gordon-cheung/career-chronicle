@@ -1,6 +1,7 @@
 {
   "date": "2026-12-01",
-  "about": "Steps 2 and 3 on the golden day. Drafts stand in for the model. Bad cases mutate the good draft at a path (keys and list indexes joined by '/'); '@N' in a synth draft means the id of kept cluster N.",
+  "about": "Steps 2 and 3 on the golden day. Drafts stand in for the model. Bad cases mutate the good draft at a path (keys and list indexes joined by '/'); '@N' in a synth draft means the id of kept cluster N. prior_days copies those days' golden discern and synth deltas in first.",
+  "prior_days": ["2026-11-30"],
   "extra_events": [
     {"id": "slack:C0EXAMPLE:1764609000.000200", "source": "slack", "kind": "discussion", "version": "v1", "when": "2026-12-01T19:30:00Z", "my_role": "commenter", "direction": "outbound", "title": "Slack message", "url": "https://example.slack.com/archives/C0EXAMPLE/p1764609000000200", "text": "thanks!", "refs": [], "people": [], "private_source": true, "stats": {}},
     {"id": "github:pr:example-org/example-repo#102", "source": "github", "kind": "code_change", "version": "v1", "when": "2026-12-01T20:00:00Z", "my_role": "author", "title": "chore(deps): bump requests to 2.32", "url": "https://github.com/example-org/example-repo/pull/102", "text": "", "refs": [], "people": [], "private_source": false, "stats": {}}
@@ -31,8 +32,7 @@
         "events": ["github:pr:example-org/example-repo#98"],
         "decision": "keep",
         "label": "Reviewed the auth middleware refactor",
-        "initiative": "new:auth-middleware",
-        "initiative_name": "Auth middleware refactor",
+        "initiative": "uncategorized",
         "work_type": ["organize"],
         "impact_kind": "platform",
         "radius": "own",
@@ -49,7 +49,8 @@
     {"name": "unknown radius", "path": "clusters/0/radius", "value": "galaxy", "expect": "not in radius_scale"},
     {"name": "self praise", "path": "clusters/0/feedback/0/event_id", "value": "github:pr:example-org/example-repo#101", "expect": "feedback must come from someone else"},
     {"name": "stretch without a note", "path": "clusters/0/stretch", "value": true, "expect": "stretch needs"},
-    {"name": "event outside the cluster", "path": "clusters/1/evidence/0/event_id", "value": "jira:PROJ-123", "expect": "not in this cluster"}
+    {"name": "event outside the cluster", "path": "clusters/1/evidence/0/event_id", "value": "jira:PROJ-123", "expect": "not in this cluster"},
+    {"name": "reserved initiative id", "path": "clusters/1/initiative", "value": "new:uncategorized", "expect": "already exists"}
   ],
   "synth_good": {
     "entries": [
@@ -88,24 +89,29 @@
     {"name": "invented quotation", "path": "entries/0/how", "value": "The team said \"this saved us hours every week\" afterwards.", "expect": "quoted text not found"},
     {"name": "no result and no gap", "path": "entries/1/result_gap", "value": null, "expect": "needs a result"},
     {"name": "cites outside the cluster", "path": "entries/1/cites", "value": ["github:pr:example-org/example-repo#101"], "expect": "not an allowed source"},
-    {"name": "entry missing", "path": "entries/1", "delete": true, "expect": "needs exactly one entry"}
+    {"name": "entry missing", "path": "entries/1", "delete": true, "expect": "needs exactly one entry"},
+    {"name": "card note on uncategorized work", "path": "cards/0/initiative", "value": "uncategorized", "expect": "gets no card"}
   ],
-  "expect_day_outline": [
-    "# 2026-12-01",
+  "expect_log_outline": [
+    "# Worklog",
     "## Export job reliability",
-    "### Fixed intermittent export job failures (Product, Produce, work cell / initiative)",
-    "## Auth middleware refactor",
-    "### Reviewed the auth middleware refactor (Platform, Organize, own tasks)",
-    "## New open questions"
+    "**Open questions**",
+    "### 2026-12-01: Fixed intermittent export job failures (Product, Produce, work cell / initiative)",
+    "## Tenant settings API",
+    "### 2026-11-30: Drafted the tenant settings API design (Product, Produce, Organize, across initiatives)",
+    "## Uncategorized",
+    "### 2026-12-01: Reviewed the auth middleware refactor (Platform, Organize, own tasks)"
   ],
   "answers": "Q1: ACTUAL: 3.8s p95 in production for the week after release.\n",
+  "expect_log_answer": "- Q1 (metric), 2026-12-01: 3.8s p95 in production for the week after release. (ACTUAL)",
   "gap": {
-    "initiative": "export-reliability",
+    "initiative": "uncategorized",
+    "initiative_name": "Uncategorized",
     "type": "outcome",
-    "ask": "Did export failure tickets drop after the retry fix?",
-    "payload": {"key": "PROJ-123", "fields": {"resolution": "Done", "comment": "Zero export failure tickets in the two weeks since the retry fix shipped."}, "url": "https://example.atlassian.net/browse/PROJ-123"},
-    "result": {"status": "resolved", "answer": "Zero export failure tickets in the two weeks after the fix shipped", "label": "ACTUAL",
-               "evidence": [{"source": "call-0", "url": "https://example.atlassian.net/browse/PROJ-123", "quote": "Zero export failure tickets in the two weeks since the retry fix shipped."}]},
-    "fabricated_quote": "Export failure tickets dropped by 90%."
+    "ask": "Were the token expiry changes made before the auth refactor merged?",
+    "payload": {"number": 98, "state": "merged", "comments": [{"body": "Token expiry now refreshes on every request, as requested in review."}], "html_url": "https://github.com/example-org/example-repo/pull/98"},
+    "result": {"status": "resolved", "answer": "Token expiry was changed as requested before the refactor merged", "label": "ACTUAL",
+               "evidence": [{"source": "call-0", "url": "https://github.com/example-org/example-repo/pull/98", "quote": "Token expiry now refreshes on every request, as requested in review."}]},
+    "fabricated_quote": "Token expiry bugs dropped to zero after the review."
   }
 }

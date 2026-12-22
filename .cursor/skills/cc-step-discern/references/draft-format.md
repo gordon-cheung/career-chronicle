@@ -41,6 +41,7 @@ script assigns it.
 |---|---|
 | `decision` | `keep`, `discard` |
 | `reason` (discard) | `noise`, `routine_no_impact`, `duplicate`, `not_mine` |
+| `initiative` (keep) | an id from `initiatives`; `new:<kebab-id>` with `initiative_name` for work that will continue; `uncategorized` (never `new:uncategorized`, no `initiative_name`) for one-off work |
 | `work_type` | any of `produce`, `organize`, `publish` |
 | `impact_kind` | `product`, `platform`, `both`, `unclear` |
 | `radius` | an id from `criteria.radius_scale` |

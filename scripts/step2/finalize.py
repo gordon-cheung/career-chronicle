@@ -14,7 +14,7 @@ from scripts.common.guards import check_quote
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
 from scripts.ingest.writers import write_json
-from scripts.memory.store import load_answers, load_cards
+from scripts.memory.store import UNCATEGORIZED, load_answers, load_cards
 from scripts.step2.prep import discern_path, load_events, step2_dir
 from scripts.step2.refs import cluster_id
 
@@ -58,7 +58,7 @@ def check_draft(draft: dict[str, Any], bundle: dict[str, Any], events: list[dict
     if missing:
         errors.append(f"{len(missing)} event(s) are in no cluster: {missing[:5]}")
 
-    known_initiatives = set(load_cards(root))
+    known_initiatives = set(load_cards(root)) | {UNCATEGORIZED}
     radius_ids = set(crit.radius_ids)
     competency_ids = {c["id"] for c in crit.competency_index()}
     goal_ids = set(crit.goal_ids)

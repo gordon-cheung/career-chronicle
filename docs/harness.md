@@ -78,7 +78,7 @@ flowchart TD
     D --> SP["synth-prep"] --> B3["state/raw/step3/DATE/bundle.json"] --> M3["Model: draft.json<br/>entries, card notes, questions"]
     M3 --> SV["synthesize: citations, quotes, URLs, What/How or gap"]
     SV --> S["DATE.synth.json"]
-    SV --> MP["state/pending/memory.patch.json<br/>worklog day, cards, questions, context.md, brag.md"]
+    SV --> MP["state/pending/memory.patch.json<br/>worklog/log.md, cards, questions, context.md, brag.md"]
     MP --> CS2["commit-state"] --> W["worklog/ and memory/"]
 ```
 

@@ -1,0 +1,20 @@
+{
+  "schema_version": "1",
+  "date": "2026-11-30",
+  "input_hash": "golden-2026-11-30",
+  "entries": [
+    {
+      "cluster": "c-728046a3",
+      "headline": "Drafted the tenant settings API design",
+      "what_i_did": "Wrote the design doc for the tenant settings API (PROJ-210).",
+      "result": null,
+      "result_gap": "decision from the design review",
+      "how": "Compared two storage options in the doc.",
+      "cites": ["confluence:page:12345", "jira:PROJ-210"]
+    }
+  ],
+  "cards": [],
+  "open_questions": [],
+  "questions_added": [],
+  "answers_applied": []
+}

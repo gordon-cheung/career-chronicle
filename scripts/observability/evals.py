@@ -18,6 +18,7 @@ from scripts.criteria.load import load_criteria
 from scripts.gaps.resolve import apply_gaps, gaps_dir, select_gaps, stage_gap
 from scripts.memory.patch import apply_memory_patch
 from scripts.memory.store import add_question, dump_questions
+from scripts.observability.verify import verify_step
 from scripts.step2.finalize import DraftError, finalize_discern
 from scripts.step2.prep import run_discern_prep, step2_dir
 from scripts.step3.finalize import finalize_synth
@@ -66,6 +67,10 @@ def _check(name: str, ok: bool, failures: list[str], detail: str = "") -> None:
         failures.append(f"{name}{': ' + detail if detail else ''}")
 
 
+def _log_entries(root: Path, d: str) -> int:
+    return sum(ln.startswith(f"### {d}: ") for ln in (root / "worklog" / "log.md").read_text(encoding="utf-8").splitlines())
+
+
 def run_case(repo: Path, case_path: Path) -> list[str]:
     case = json.loads(case_path.read_text(encoding="utf-8"))
     d = case["date"]
@@ -78,6 +83,9 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
         events += [json.dumps(e) for e in case.get("extra_events", [])]
         (root / "state" / "deltas").mkdir(parents=True)
         (root / "state" / "deltas" / f"{d}.events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
+        for prior in case.get("prior_days", []):
+            for kind in ("discern", "synth"):
+                shutil.copy(repo / "evals" / "golden" / f"{prior}.{kind}.json", root / "state" / "deltas")
         crit, errors, _ = load_criteria(root)
         if crit is None:
             return [f"criteria failed to load: {errors}"]
@@ -119,12 +127,20 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
         except DraftError as exc:
             return failures + [f"good synth draft rejected: {exc.errors[:5]}"]
         _check("good synth draft accepted", True, failures)
+        verify_errors, _ = verify_step(root, d, 3, crit)
+        _check("verify --step 3 passes on the pending patch", not verify_errors, failures, f"{verify_errors}")
         written = apply_memory_patch(root) or []
-        day = f"worklog/{d[:4]}/{d}.md"
-        for rel in (day, "memory/open-questions.json", "memory/context.md", "worklog/brag.md"):
+        for rel in ("worklog/log.md", "memory/open-questions.json", "memory/context.md", "worklog/brag.md"):
             _check(f"commit writes {rel}", rel in written, failures)
-        outline = [ln for ln in (root / day).read_text(encoding="utf-8").splitlines() if ln.startswith("#")]
-        _check("day file is grouped by initiative", outline == case["expect_day_outline"], failures, f"got {outline}")
+        worklog = sorted(r for r in written if r.startswith("worklog/"))
+        _check("commit writes no day file", worklog == ["worklog/brag.md", "worklog/log.md"], failures, f"got {worklog}")
+        outline = [ln for ln in (root / "worklog" / "log.md").read_text(encoding="utf-8").splitlines()
+                   if ln.startswith(("#", "**"))]
+        _check("log is grouped by initiative, Uncategorized last", outline == case["expect_log_outline"], failures,
+               f"got {outline}")
+        _check("uncategorized work gets no card", not (root / "memory" / "initiatives" / "uncategorized.md").exists(),
+               failures)
+        log_entries = _log_entries(root, d)
         card_path = root / "memory" / "initiatives" / "export-reliability.md"
         _check("new initiative card created", card_path.exists(), failures)
         brag = (root / "worklog" / "brag.md").read_text(encoding="utf-8")
@@ -140,6 +156,10 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
         again = card_path.read_text(encoding="utf-8").count(f"- {d} [")
         _check("re-running a day does not duplicate card lines", again == evidence_lines, failures,
                f"{evidence_lines} then {again}")
+        _check("re-running a day does not duplicate log entries", _log_entries(root, d) == log_entries, failures,
+               f"{log_entries} then {_log_entries(root, d)}")
+        log = (root / "worklog" / "log.md").read_text(encoding="utf-8")
+        _check("answer appears in the log", case["expect_log_answer"] in log, failures)
         qdoc = json.loads((root / "memory" / "open-questions.json").read_text(encoding="utf-8"))
         q1 = next((q for q in qdoc["questions"] if q["id"] == "Q1"), {})
         _check("answer resolves Q1 with its label", q1.get("status") == "resolved" and q1.get("label") == "ACTUAL",
@@ -158,7 +178,8 @@ def _gap_case(root: Path, d: str, crit: Any, gap: dict[str, Any], failures: list
     qid = add_question(qdoc, initiative=gap["initiative"], qtype=gap["type"], ask=gap["ask"], date_str=d)
     qpath.write_text(dump_questions(qdoc), encoding="utf-8")
     sel = select_gaps(root, d)
-    _check("gap selection picks the open question", [q["id"] for q in sel["questions"]] == [qid], failures)
+    picked = [(q["id"], q["initiative_name"]) for q in sel["questions"]]
+    _check("gap selection picks the open question", picked == [(qid, gap["initiative_name"])], failures, f"got {picked}")
     payload = root / "payload.json"
     payload.write_text(json.dumps(gap["payload"]), encoding="utf-8")
     for i in range(sel["calls_per_question"]):
@@ -181,10 +202,13 @@ def _gap_case(root: Path, d: str, crit: Any, gap: dict[str, Any], failures: list
     except DraftError as exc:
         failures.append(f"good gap draft rejected: {exc.errors[:5]}")
         return
-    apply_memory_patch(root)
+    written = apply_memory_patch(root) or []
     q = next(q for q in json.loads(qpath.read_text(encoding="utf-8"))["questions"] if q["id"] == qid)
     _check("gap research resolves the question with evidence",
            q["status"] == "resolved" and q["evidence"] and q["attempts"][-1]["result"] == "resolved", failures)
+    section = (root / "worklog" / "log.md").read_text(encoding="utf-8").partition(f"## {gap['initiative_name']}\n")[2]
+    answered = f"- {qid} ({gap['type']}), {d}: {gap['result']['answer']} ({gap['result']['label']})"
+    _check("gap answer lands in its log section", "worklog/log.md" in written and answered in section, failures)
 
 
 def run_evals(repo: Path) -> list[str]:

@@ -69,6 +69,16 @@
       }
     },
     "questions_added": { "type": "array", "items": { "type": "string" } },
-    "answers_applied": { "type": "array", "items": { "type": "string" } }
+    "answers_applied": { "type": "array", "items": { "type": "string" } },
+    "event_links": {
+      "description": "Source and URL of each cited event that has a URL, keyed by event id. Written by the script so the worklog renders without events.jsonl.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["source", "url"],
+        "additionalProperties": false,
+        "properties": { "source": { "type": "string" }, "url": { "type": "string" } }
+      }
+    }
   }
 }

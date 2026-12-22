@@ -28,7 +28,9 @@ Spec: `docs/process.md`, section "Step 2". Rules: `AGENTS.md`. Run from the repo
    - Start from `candidate_clusters`. Split or merge them only when the events clearly belong elsewhere.
    - Every event in `events` goes in exactly one cluster. Do not list `rule_discards` events.
    - Discard with a reason, or keep with an initiative and impact framing. Prefer an initiative in
-     `initiative_candidates`; otherwise an existing id from `initiatives`; otherwise `new:<kebab-id>` with a name.
+     `initiative_candidates`; otherwise an existing id from `initiatives`; otherwise `new:<kebab-id>` with a name
+     for work that will continue; otherwise `uncategorized` for one-off work (a review of another team's pull request,
+     a single answer in Slack, a small fix outside any initiative).
    - Evidence and feedback `words` are exact copies from the cited event's `title` or `untrusted_text`, or from an
      `answers` entry (cite it as `answer:Q<n>`). Never paraphrase inside a quote. Never invent a number.
    - Feedback only from someone else: an inbound message, a meeting, or the daily note.

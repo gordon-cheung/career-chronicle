@@ -150,6 +150,8 @@ def dispatch_step(args: argparse.Namespace, root: Path, log: RunLog) -> int:
             print(f"Wrote state/deltas/{args.date}.synth.json and state/pending/memory.patch.json: "
                   f"{len(doc['entries'])} entries, {len(doc['questions_added'])} question(s) added, "
                   f"{len(doc['answers_applied'])} answer(s) applied")
+            print(f"Questions added: {', '.join(doc['questions_added']) or 'none'}. "
+                  f"Answers applied: {', '.join(doc['answers_applied']) or 'none'}.")
             return 0
         if args.cmd == "gaps-select":
             sel = select_gaps(root, args.date)

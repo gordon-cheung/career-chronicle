@@ -14,7 +14,7 @@ from typing import Any
 from scripts.common.paths import state_dir
 from scripts.criteria.load import STEP3_SECTIONS, Criteria
 from scripts.ingest.writers import write_json
-from scripts.memory.store import load_answers, load_cards, load_questions, open_questions
+from scripts.memory.store import initiative_id, load_answers, load_cards, load_questions, open_questions
 from scripts.step2.prep import AGENT_SOURCES, discern_path, load_events, memory_fingerprint
 
 TEXT_CHARS = 1500
@@ -45,10 +45,6 @@ def step3_input_hash(root: Path, date_str: str, crit: Criteria) -> str:
     if ap.exists():
         h.update(ap.read_bytes())
     return h.hexdigest()[:32]
-
-
-def initiative_id(raw: str) -> str:
-    return raw.removeprefix("new:")
 
 
 def build_bundle(root: Path, date_str: str, crit: Criteria, input_hash: str) -> dict[str, Any]:

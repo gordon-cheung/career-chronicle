@@ -179,9 +179,10 @@ files.
 ### 5.4 Rules (enforced by `discern`)
 - Every event appears exactly once: in one cluster or in `rule_discards`.
 - A discarded cluster has a `reason` (`noise`, `routine_no_impact`, `duplicate`, `not_mine`).
-- A kept cluster has an initiative (an existing card id, or `new:<id>` with `initiative_name`), `work_type`,
-  `impact_kind`, a `radius` from `radius_scale`, a `role`, known competency ids, known goal ids, and at least one
-  evidence quote.
+- A kept cluster has an initiative (an existing card id, `new:<id>` with `initiative_name` for work that will
+  continue, or the reserved `uncategorized` for one-off work), `work_type`, `impact_kind`, a `radius` from
+  `radius_scale`, a `role`, known competency ids, known goal ids, and at least one evidence quote.
+  `uncategorized` never gets a card, so `new:uncategorized` is rejected.
 - Evidence and feedback words MUST be exact substrings of a cited event in the same cluster, or of an answer
   (`answer:Q<n>`).
 - Feedback MUST come from an inbound message, a meeting or the daily note. `stretch` MUST cite a note, meeting or answer.
@@ -196,8 +197,8 @@ files.
 ## 6. Step 3: Synthesis
 
 ### 6.1 Purpose
-Turn the kept clusters into the day's worklog and update long-lived memory: initiative cards, open questions, the
-context for future runs, and the brag document.
+Turn the kept clusters into the day's entries in the rolling worklog and update long-lived memory: initiative cards,
+open questions, the context for future runs, and the brag document.
 
 ### 6.2 Inputs
 `state/deltas/<date>.discern.json` (refuse without it), the events, criteria sections `principles-and-honesty`,
@@ -214,9 +215,13 @@ their open questions, and `inbox/answers/<date>.md`.
      `UNVERIFIED`); a resolved metric or outcome is added to the card's Impact;
    - turns Step 2 gaps and the draft's open questions into questions (an existing question with the same initiative,
      type and wording is reused, even when resolved);
-   - renders `worklog/YYYY/<date>.md`, the touched cards, `memory/open-questions.json`, `memory/context.md` and
-     `worklog/brag.md`; the day file groups its entries under one heading per initiative;
-   - writes `state/deltas/<date>.synth.json` and `state/pending/memory.patch.json`.
+   - updates the touched cards (an `uncategorized` cluster updates none);
+   - renders `worklog/log.md`, the touched cards, `memory/open-questions.json`, `memory/context.md` and
+     `worklog/brag.md`. The log has one `##` section per initiative, newest activity first, and `Uncategorized` last.
+     Each section lists its open and answered questions, then its entries as `### <date>: <headline> (<tags>)`,
+     newest first;
+   - writes `state/deltas/<date>.synth.json`, with `event_links` (the source and URL of each cited event, so the log
+     renders without `events.jsonl`), and `state/pending/memory.patch.json`.
 4. `commit-state` applies the patch.
 
 ### 6.4 Rules (enforced by `synthesize`)
@@ -225,7 +230,9 @@ their open questions, and `inbox/answers/<date>.md`.
 - Quotes are exact substrings of their cited event. Double-quoted text in prose MUST appear in a cited source. A URL in
   prose MUST appear in a cited source.
 - Card lines are dated. Re-running a day replaces that day's lines on each card; it never duplicates them.
-- Rendered files are redacted again before they are staged. `context.md` and `brag.md` are regenerated in full.
+- No card note for `uncategorized`; its detail belongs in the entry.
+- Rendered files are redacted again before they are staged. `log.md`, `context.md` and `brag.md` are regenerated in
+  full from the deltas, so re-running a day replaces its log entries.
 
 ### 6.5 Output
 | Artifact | Schema |
@@ -233,6 +240,7 @@ their open questions, and `inbox/answers/<date>.md`.
 | `state/deltas/<date>.synth.json` | `schemas/synth.schema.json` |
 | `state/pending/memory.patch.json` | `schemas/memory_patch.schema.json` (paths under `worklog/` or `memory/` only) |
 | `memory/open-questions.json` | `schemas/open_questions.schema.json` |
+| `worklog/log.md` | none (rendered from the discern and synth deltas, cards and open questions) |
 
 ## 6a. Gap research (`/cc-resolve-gaps`)
 
@@ -245,7 +253,7 @@ A user command, run after a daily sync has been committed. It MUST refuse while 
 3. The model writes `state/raw/gaps/<date>/draft.json`: per question `resolved`, `partial` or `not_found`, with an
    answer, a label (`ACTUAL`, `PROJECTED`, `TEAM-CONTEXT`) and evidence.
 4. `resolve-gaps` checks that every quote and URL appears in a payload staged for that question, records the attempt on
-   every selected question, and writes a memory patch (questions, cards, `context.md`, `brag.md`).
+   every selected question, and writes a memory patch (questions, cards, `context.md`, `log.md`, `brag.md`).
 5. The user reviews the answers before `commit-state`. A rejected patch is deleted.
 
 ## 7. Verification

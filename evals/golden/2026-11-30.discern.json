@@ -1,0 +1,24 @@
+{
+  "schema_version": "1",
+  "date": "2026-11-30",
+  "input_hash": "golden-2026-11-30",
+  "criteria_sha256": "golden",
+  "rule_discards": [],
+  "clusters": [
+    {
+      "id": "c-728046a3",
+      "events": ["confluence:page:12345", "jira:PROJ-210"],
+      "decision": "keep",
+      "label": "Drafted the tenant settings API design",
+      "initiative": "new:tenant-settings",
+      "initiative_name": "Tenant settings API",
+      "work_type": ["produce", "organize"],
+      "impact_kind": "product",
+      "radius": "multi_team",
+      "role": "lead",
+      "competencies": [{"id": "software-architecture", "next_level": true}],
+      "evidence": [{"event_id": "confluence:page:12345", "quote": "Two options for storing tenant settings."}]
+    }
+  ],
+  "accounting": {"events": 2, "kept_events": 2, "discarded_events": 0, "rule_discarded": 0}
+}

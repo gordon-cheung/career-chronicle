@@ -42,14 +42,20 @@ def verify_step(root: Path, date_str: str, step: int, crit: Criteria) -> tuple[l
     covered = [e["cluster"] for e in synth["entries"]]
     if sorted(covered) != sorted(kept):
         errors.append("synth entries do not match the kept clusters one to one")
-    day_file = root / "worklog" / date_str[:4] / f"{date_str}.md"
+    log_rel = "worklog/log.md"
+    log = (root / log_rel).read_text(encoding="utf-8") if (root / log_rel).exists() else None
     ppath = patch_path(root)
     if ppath.exists():
         patch = json.loads(ppath.read_text(encoding="utf-8"))
         errors += validate_doc("memory_patch.schema.json", patch)
-        paths = {f["path"] for f in patch["files"]}
-        if patch["created_by"] == "synthesize" and str(day_file.relative_to(root)) not in paths:
-            errors.append("pending memory patch does not include the day's worklog")
-    elif not day_file.exists():
-        errors.append(f"neither a pending memory patch nor {day_file.relative_to(root)} exists")
+        staged = {f["path"]: f["content"] for f in patch["files"]}
+        if patch["created_by"] == "synthesize" and log_rel not in staged:
+            errors.append(f"pending memory patch does not include {log_rel}")
+        log = staged.get(log_rel, log)
+    elif log is None:
+        errors.append(f"neither a pending memory patch nor {log_rel} exists")
+    if log is not None:
+        n = sum(ln.startswith(f"### {date_str}: ") for ln in log.splitlines())
+        if n != len(synth["entries"]):
+            errors.append(f"{log_rel} has {n} entries for {date_str}; the synth delta has {len(synth['entries'])}")
     return errors, warnings
