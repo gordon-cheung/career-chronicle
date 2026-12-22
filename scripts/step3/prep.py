@@ -1,7 +1,9 @@
 """Step 3 preparation: bundle the kept clusters for the model to write up. See docs/process.md section 6.
 
-Inputs : state/deltas/<date>.discern.json, state/deltas/<date>.events.jsonl, criteria, cards, open questions, answers.
-Outputs: state/raw/step3/<date>/bundle.json, or nothing when the existing synth.json matches the inputs (reuse).
+Inputs : state/deltas/<date>.discern.json, state/deltas/<date>.events.jsonl, criteria, cards, open questions, answers,
+         review notes.
+Outputs: state/raw/step3/<date>/bundle.json, or nothing when the day's synth delta (staged in the pending memory patch,
+         or approved on disk) matches the inputs (reuse).
 """
 
 from __future__ import annotations
@@ -14,8 +16,11 @@ from typing import Any
 from scripts.common.paths import state_dir
 from scripts.criteria.load import STEP3_SECTIONS, Criteria
 from scripts.ingest.writers import write_json
-from scripts.memory.store import initiative_id, load_answers, load_cards, load_questions, open_questions
-from scripts.step2.prep import AGENT_SOURCES, discern_path, load_events, memory_fingerprint
+from scripts.memory.patch import patch_path, staged_text
+from scripts.memory.store import (
+    initiative_id, load_answers, load_cards, load_questions, load_review_notes, open_questions,
+)
+from scripts.step2.prep import AGENT_SOURCES, discern_path, hash_inbox, load_events, memory_fingerprint
 
 TEXT_CHARS = 1500
 AGENT_TEXT_CHARS = 2500
@@ -23,6 +28,15 @@ AGENT_TEXT_CHARS = 2500
 
 def synth_path(root: Path, date_str: str) -> Path:
     return state_dir(root) / "deltas" / f"{date_str}.synth.json"
+
+
+def load_synth(root: Path, date_str: str) -> dict[str, Any] | None:
+    """The day's synth delta: staged in the pending memory patch while it awaits review, else approved on disk."""
+    path = synth_path(root, date_str)
+    text = staged_text(root, path.relative_to(root).as_posix())
+    if text is None and path.exists():
+        text = path.read_text(encoding="utf-8")
+    return json.loads(text) if text is not None else None
 
 
 def step3_dir(root: Path, date_str: str) -> Path:
@@ -41,9 +55,7 @@ def step3_input_hash(root: Path, date_str: str, crit: Criteria) -> str:
     h.update(discern_path(root, date_str).read_bytes())
     h.update(crit.sha256.encode())
     h.update(memory_fingerprint(root).encode())
-    ap = root / "inbox" / "answers" / f"{date_str}.md"
-    if ap.exists():
-        h.update(ap.read_bytes())
+    hash_inbox(h, root, date_str)
     return h.hexdigest()[:32]
 
 
@@ -55,6 +67,8 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, input_hash: str) -> 
     cards = load_cards(root)
     comp_ids = sorted({x["id"] for c in kept for x in c.get("competencies", [])})
     qdoc = load_questions(root)
+    notes = load_review_notes(root, date_str)
+    earlier = load_synth(root, date_str) if notes is not None else None
 
     def text(e: dict[str, Any]) -> str:
         limit = AGENT_TEXT_CHARS if e["source"] in AGENT_SOURCES else TEXT_CHARS
@@ -97,6 +111,10 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, input_hash: str) -> 
         ],
         "open_questions": [q for q in open_questions(qdoc) if q["initiative"] in touched],
         "answers": [{"id": f"answer:{qid}", "untrusted_text": t} for qid, t in load_answers(root, date_str).items()],
+        **({"review_notes": {
+            "text": notes,
+            "previous": {"entries": earlier["entries"], "cards": earlier["cards"]} if earlier else None,
+        }} if notes is not None else {}),
     }
 
 
@@ -104,10 +122,11 @@ def run_synth_prep(root: Path, date_str: str, crit: Criteria, *, redo: bool = Fa
     """Return (status, info). status: 'reuse' or 'bundle' (a bundle with no clusters still renders the day)."""
     load_discern(root, date_str)
     input_hash = step3_input_hash(root, date_str, crit)
-    final = synth_path(root, date_str)
-    if final.exists() and not redo:
-        if json.loads(final.read_text(encoding="utf-8")).get("input_hash") == input_hash:
-            return "reuse", {"path": str(final.relative_to(root)), "input_hash": input_hash}
+    existing = load_synth(root, date_str)
+    if existing and not redo and existing.get("input_hash") == input_hash:
+        final = synth_path(root, date_str)
+        staged = staged_text(root, final.relative_to(root).as_posix()) is not None
+        return "reuse", {"path": str((patch_path(root) if staged else final).relative_to(root)), "input_hash": input_hash}
     bundle = build_bundle(root, date_str, crit, input_hash)
     out_dir = step3_dir(root, date_str)
     write_json(out_dir / "bundle.json", bundle)

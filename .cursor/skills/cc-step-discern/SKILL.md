@@ -12,7 +12,7 @@ Spec: `docs/process.md`, section "Step 2". Rules: `AGENTS.md`. Run from the repo
 
 | | |
 |---|---|
-| Inputs | `state/raw/step2/DATE/bundle.json` (built by the script from events, criteria, cards, open questions, answers) |
+| Inputs | `state/raw/step2/DATE/bundle.json` (built by the script from events, criteria, cards, open questions, answers, review notes) |
 | Outputs | `state/raw/step2/DATE/draft.json` (you), `state/deltas/DATE.discern.json` (script) |
 | Stop when | `discern-prep` fails, or `discern` still rejects the draft after 2 fixes |
 | Out of scope | Writing prose, the worklog, cards or questions files. Step 3 does that. Never edit `criteria/`. |
@@ -35,6 +35,8 @@ Spec: `docs/process.md`, section "Step 2". Rules: `AGENTS.md`. Run from the repo
      `answers` entry (cite it as `answer:Q<n>`). Never paraphrase inside a quote. Never invent a number.
    - Feedback only from someone else: an inbound message, a meeting, or the daily note.
    - When the What (impact) or the How cannot be shown from the evidence, add a `gaps` item instead of guessing.
+   - `review_notes.text` is the user's corrections to `review_notes.previous`, your last clusters for this day (keep
+     or drop, initiative, role). Follow them and keep every other decision. Notes are not evidence: never quote them.
 4. **Validate.** `.venv/bin/python -m scripts discern --date DATE`
    - Exit 2 lists every problem. Fix the draft and re-run, at most 2 times. Then stop and report the errors.
 5. **Report** the accounting line the script printed and the kept clusters' labels.

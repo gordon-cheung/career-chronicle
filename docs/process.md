@@ -33,13 +33,14 @@ MUST NOT edit it.
 8. The model writes only a JSON draft under `state/raw/`. A script validates it and writes the step's artifact. A
    rejected draft MAY be fixed and re-validated at most twice.
 9. Long-lived files (`worklog/`, `memory/`) change only through `state/pending/memory.patch.json`, applied by
-   `commit-state`. Only one memory patch MAY be pending.
+   `commit-state`. Only one memory patch MAY be pending. A day's synth delta travels in its memory patch, so
+   `state/deltas/<date>.synth.json` exists only for days the user approved.
 
 ## 3. Skill structure
 
 | Skill | Visibility | Responsibility | Calls |
 |---|---|---|---|
-| `cc-daily-sync` | user command | Order the steps, check each step's artifact, apply the patches, commit | `cc-check-prereqs`, `cc-step-ingest`, `cc-step-discern`, `cc-step-synthesize` |
+| `cc-daily-sync` | user command | Order the steps, check each step's artifact, show the review (6.6), apply the patches on approval, commit | `cc-check-prereqs`, `cc-step-ingest`, `cc-step-discern`, `cc-step-synthesize` |
 | `cc-check-prereqs` | user command | Verify local state, criteria and MCP authentication | none |
 | `cc-step-ingest` | internal | Step 1 | none |
 | `cc-step-discern` | internal | Step 2 | none |
@@ -123,8 +124,8 @@ returned, and why any event is absent from `events.jsonl`.
 
 ### 4.7 Cursor
 `ingest` writes only `state/pending/`. `commit-state` applies it to `state/sync_state.json`. A pending patch left from an
-earlier run MUST block the next run until it is committed or deleted. Source cursors advance only for sources whose health
-is `ok`.
+earlier run MUST block the next run until it is committed (`commit-state`) or discarded (`discard-pending`). Source
+cursors advance only for sources whose health is `ok`.
 
 ### 4.8 Commands
 | Command | Effect |
@@ -133,6 +134,7 @@ is `ok`.
 | `python -m scripts stage-mcp --date D --name N (--from FILE \| --error TEXT) --tool T --args JSON` | Stage one query result. |
 | `python -m scripts ingest --date D [--dry-run]` | Produce the Step 1 artifacts. |
 | `python -m scripts commit-state` | Apply the pending memory patch, then the cursor patch. |
+| `python -m scripts discard-pending` | Delete the pending memory patch, cursor patch and `state/pending/review.md`. |
 | `python -m scripts criteria-check` | Validate `criteria/criteria.md`. |
 | `python -m scripts discern-prep --date D [--redo]` / `discern --date D` | Step 2 (section 5). |
 | `python -m scripts synth-prep --date D [--redo]` / `synthesize --date D` | Step 3 (section 6). |
@@ -162,6 +164,7 @@ files.
 | Criteria | `criteria/criteria.md` (sections `relevance`, `impact-the-what`, `radius-and-level`, `roles-and-verbs`, `work-type-and-tags`; front matter) | yes |
 | Initiative cards, open questions | `memory/initiatives/*.md`, `memory/open-questions.json` | no |
 | Answers | `inbox/answers/<date>.md` | no |
+| Review notes | `inbox/review/<date>.md` (6.6) | no |
 
 ### 5.3 Procedure
 1. `discern-prep` (script):
@@ -170,9 +173,10 @@ files.
      share one into candidate clusters (an event with more than 8 references does not join clusters);
    - suggests initiatives by matching card aliases;
    - writes `state/raw/step2/<date>/bundle.json` with the criteria sections, competency index, cards, open questions
-     and event excerpts marked `untrusted_text`.
+     and event excerpts marked `untrusted_text`. When review notes exist, the bundle carries `review_notes` with the
+     notes as `text` and the earlier discern delta's clusters as `previous`.
    It prints `REUSE` when `<date>.discern.json` already has the same `input_hash`, and `NOTHING` (writing an empty
-   result) when no event is left to judge.
+   result) when no event is left to judge. The answers and review notes files are part of the `input_hash`.
 2. The model writes `state/raw/step2/<date>/draft.json` (`cc-step-discern`).
 3. `discern` (script) validates the draft and writes `state/deltas/<date>.discern.json`.
 
@@ -203,11 +207,14 @@ open questions, the context for future runs, and the brag document.
 ### 6.2 Inputs
 `state/deltas/<date>.discern.json` (refuse without it), the events, criteria sections `principles-and-honesty`,
 `roles-and-verbs`, `writing-an-entry`, `gap-questions` and the full text of the competencies used, the touched cards,
-their open questions, and `inbox/answers/<date>.md`.
+their open questions, `inbox/answers/<date>.md`, and `inbox/review/<date>.md` (6.6). The answers and review notes
+files are part of the `input_hash`.
 
 ### 6.3 Procedure
-1. `synth-prep` writes `state/raw/step3/<date>/bundle.json` (or prints `REUSE`; with no kept clusters, `NOTHING` and an
-   empty draft).
+1. `synth-prep` writes `state/raw/step3/<date>/bundle.json` (or prints `REUSE` when the day's synth delta, staged or
+   approved, has the same `input_hash`; with no kept clusters, `NOTHING` and an empty draft). When review notes exist,
+   the bundle carries `review_notes` with the notes as `text` and the earlier synth delta's `entries` and `cards` as
+   `previous`.
 2. The model writes `state/raw/step3/<date>/draft.json` (`cc-step-synthesize`): one entry per kept cluster, card notes
    per touched initiative, extra open questions.
 3. `synthesize` validates the draft, then:
@@ -220,9 +227,12 @@ their open questions, and `inbox/answers/<date>.md`.
      `worklog/brag.md`. The log has one `##` section per initiative, newest activity first, and `Uncategorized` last.
      Each section lists its open and answered questions, then its entries as `### <date>: <headline> (<tags>)`,
      newest first;
-   - writes `state/deltas/<date>.synth.json`, with `event_links` (the source and URL of each cited event, so the log
-     renders without `events.jsonl`), and `state/pending/memory.patch.json`.
-4. `commit-state` applies the patch.
+   - stages the synth delta, with `event_links` (the source and URL of each cited event, so the log renders without
+     `events.jsonl`), in `state/pending/memory.patch.json` as `state/deltas/<date>.synth.json`;
+   - writes `state/pending/review.md` (6.6) and prints `review: needed`, or `review: none` when the staged `log.md` and
+     `brag.md` equal the files on disk.
+4. The user approves, revises or rejects the review (6.6). `commit-state` applies the patch only after approval, or
+   at once on `review: none`.
 
 ### 6.4 Rules (enforced by `synthesize`)
 - Exactly one entry per kept cluster. An entry and a card note cite only events of their clusters (or answers).
@@ -233,14 +243,43 @@ their open questions, and `inbox/answers/<date>.md`.
 - No card note for `uncategorized`; its detail belongs in the entry.
 - Rendered files are redacted again before they are staged. `log.md`, `context.md` and `brag.md` are regenerated in
   full from the deltas, so re-running a day replaces its log entries.
+- `synthesize` MUST refuse while a memory patch from gap research or for another date is pending. It MAY replace
+  its own patch for the same date.
+- Renderers MUST ignore a discern delta that has no synth delta for its date. Such a day is pending, rejected or
+  abandoned.
 
 ### 6.5 Output
 | Artifact | Schema |
 |---|---|
-| `state/deltas/<date>.synth.json` | `schemas/synth.schema.json` |
-| `state/pending/memory.patch.json` | `schemas/memory_patch.schema.json` (paths under `worklog/` or `memory/` only) |
+| `state/deltas/<date>.synth.json` | `schemas/synth.schema.json`. Staged in the memory patch; written by `commit-state`. |
+| `state/pending/memory.patch.json` | `schemas/memory_patch.schema.json` (paths under `worklog/` or `memory/`, plus the day's synth delta) |
+| `state/pending/review.md` | none (rendered view of the patch, 6.6). Deleted by `commit-state` and `discard-pending`. |
 | `memory/open-questions.json` | `schemas/open_questions.schema.json` |
 | `worklog/log.md` | none (rendered from the discern and synth deltas, cards and open questions) |
+
+### 6.6 Review
+Nothing from a synthesized day reaches `worklog/` or `memory/` until the user approves it. The approval unit is the
+day's memory patch. `state/pending/review.md` is its human view:
+
+- a title `# Review: <date>`, and a banner when approving replaces entries `worklog/log.md` already holds for the date;
+- what approval adds (entry, section, question and new card counts) and every file the patch writes, marked `(new)`
+  when absent;
+- one `##` section per initiative touched that day, in `log.md` order: the day's new questions (answered only after
+  approval, because a rerun MAY renumber them), the questions it answered, its entries exactly as `log.md` renders
+  them, and the card notes it adds;
+- `## Not logged`: the clusters Step 2 discarded, with reason and event count, and the noise-rule discards.
+
+| Verdict | Action |
+|---|---|
+| Approve | `commit-state`, then the git commit. The synth delta is written and `review.md` deleted. |
+| Revise | Append the user's words verbatim to `inbox/review/<date>.md`, rerun Steps 2 and 3 for the day, show the new review. |
+| Reject | `discard-pending`. No synth delta exists, so nothing leaks. The next sync stages the day again. |
+| No answer | Nothing. The next `/cc-daily-sync` shows the pending review first. |
+
+Review notes are direction, not evidence. They never enter a citation map, so a quote or URL taken from a note fails
+the guards. A fact the user states goes in `inbox/answers/<date>.md`. A catch-up finishes each day, review and commit
+included, before it ingests the next, oldest first, because day N+1 reads the cards, questions and dedupe memory day
+N's commit writes. A day with `review: none` commits without asking.
 
 ## 6a. Gap research (`/cc-resolve-gaps`)
 
@@ -254,14 +293,20 @@ A user command, run after a daily sync has been committed. It MUST refuse while 
    answer, a label (`ACTUAL`, `PROJECTED`, `TEAM-CONTEXT`) and evidence.
 4. `resolve-gaps` checks that every quote and URL appears in a payload staged for that question, records the attempt on
    every selected question, and writes a memory patch (questions, cards, `context.md`, `log.md`, `brag.md`).
-5. The user reviews the answers before `commit-state`. A rejected patch is deleted.
+5. The user reviews the answers before `commit-state`. A rejected patch is deleted with `discard-pending`.
 
 ## 7. Verification
 
 - `python -m scripts eval` runs `evals/cases/*.json` in a throwaway directory: clustering, noise rules, every Step 2,
-  Step 3 and gap guard (with canned drafts standing in for the model), rendering, commit, re-run idempotency and answers.
+  Step 3 and gap guard (with canned drafts standing in for the model), rendering, the review (6.6), commit, re-run
+  idempotency and answers. Review checks: the synth delta is staged, not written, until approval; `review.md` lists
+  every staged file and shows each entry exactly as it lands in `log.md`; a rejected day reaches neither `log.md`
+  nor `brag.md` on a later render; review notes force new Step 2 and Step 3 bundles that carry `previous`; an
+  unchanged re-run needs no review and shows the replace banner; `synthesize` refuses over a gap research patch.
   It MUST pass before a change to Steps 2, 3 or gap research is committed.
-- `verify --step 2|3` re-checks a day's artifacts from files alone. `cc-daily-sync` runs it after each step.
+- `verify --step 2|3` re-checks a day's artifacts from files alone. `cc-daily-sync` runs it after each step. On a
+  pending day, `verify --step 3` reads the staged synth delta and checks that `review.md` shows each entry as the
+  staged `log.md` renders it.
 - A change to Step 1 is verified by running `ingest` on a real day and checking the artifacts against section 4 and
   `evals/README.md`.
 
@@ -276,8 +321,9 @@ Applies to every step. The read manifest (section 4.5) records what was read; th
 - Every line validates against `schemas/runlog.schema.json` and includes `schema_version`, `ts`, `source` (`script` or
   `hook`), `event`, optional `session` (`conversation_id`) and `generation`.
 - Script events: `command_start`, `command_end`, `prereqs_result`, `query_staged` (pointer only), `ingest_done` (`run_id`,
-  path to manifest), `state_committed` / `state_not_committed`, `discern_prep_done`, `discern_done` (accounting),
-  `synth_prep_done`, `synth_done` (counts, question ids), `gaps_selected`, `gaps_done`, `verify_done`, `eval_done`, and
+  path to manifest), `state_committed` / `state_not_committed`, `state_discarded` (paths removed), `discern_prep_done`,
+  `discern_done` (accounting), `synth_prep_done`, `synth_done` (counts, question ids, `review_needed`),
+  `gaps_selected`, `gaps_done`, `verify_done`, `eval_done`, and
   `validation_failed` (stage and the first errors) on every rejected draft or invalid criteria.
 - Hook events: `session_start`, `session_end`, `prompt_submitted` (slash command and hashes only, never prompt text),
   `skill_loaded`, `file_read` (path and hash, never content), `context_attached`, `mcp_call` (server, tool, latency,

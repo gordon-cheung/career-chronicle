@@ -7,9 +7,10 @@ from pathlib import Path
 
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
-from scripts.memory.patch import patch_path
+from scripts.memory.patch import load_patch, review_path
+from scripts.memory.render import entry_blocks
 from scripts.step2.prep import discern_path, load_events, step2_input_hash
-from scripts.step3.prep import synth_path
+from scripts.step3.prep import load_synth, synth_path
 
 
 def verify_step(root: Path, date_str: str, step: int, crit: Criteria) -> tuple[list[str], list[str]]:
@@ -33,10 +34,10 @@ def verify_step(root: Path, date_str: str, step: int, crit: Criteria) -> tuple[l
             warnings.append("inputs changed since discern ran (expected after commit-state; otherwise re-run Step 2)")
         return errors, warnings
 
-    spath = synth_path(root, date_str)
-    if not spath.exists():
-        return [f"{spath.relative_to(root)} is missing"], warnings
-    synth = json.loads(spath.read_text(encoding="utf-8"))
+    synth = load_synth(root, date_str)
+    if synth is None:
+        return [f"{synth_path(root, date_str).relative_to(root)} is neither staged in the pending memory patch "
+                "nor written"], warnings
     errors += validate_doc("synth.schema.json", synth)
     kept = {c["id"] for c in discern["clusters"] if c["decision"] == "keep"}
     covered = [e["cluster"] for e in synth["entries"]]
@@ -44,13 +45,19 @@ def verify_step(root: Path, date_str: str, step: int, crit: Criteria) -> tuple[l
         errors.append("synth entries do not match the kept clusters one to one")
     log_rel = "worklog/log.md"
     log = (root / log_rel).read_text(encoding="utf-8") if (root / log_rel).exists() else None
-    ppath = patch_path(root)
-    if ppath.exists():
-        patch = json.loads(ppath.read_text(encoding="utf-8"))
+    patch = load_patch(root)
+    if patch is not None:
         errors += validate_doc("memory_patch.schema.json", patch)
         staged = {f["path"]: f["content"] for f in patch["files"]}
-        if patch["created_by"] == "synthesize" and log_rel not in staged:
-            errors.append(f"pending memory patch does not include {log_rel}")
+        if (patch["created_by"], patch["date"]) == ("synthesize", date_str):
+            if log_rel not in staged:
+                errors.append(f"pending memory patch does not include {log_rel}")
+            review = review_path(root)
+            blocks = entry_blocks(review.read_text(encoding="utf-8"), date_str) if review.exists() else None
+            if blocks is None:
+                errors.append(f"{review.relative_to(root)} is missing; re-run synthesize")
+            elif len(blocks) != len(synth["entries"]) or any(b not in staged.get(log_rel, "") for b in blocks):
+                errors.append(f"{review.relative_to(root)} does not show the day's entries exactly as the staged {log_rel}")
         log = staged.get(log_rel, log)
     elif log is None:
         errors.append(f"neither a pending memory patch nor {log_rel} exists")

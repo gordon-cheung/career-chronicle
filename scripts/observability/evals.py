@@ -1,8 +1,9 @@
 """Deterministic evals for Steps 2 and 3: python -m scripts eval
 
 Each evals/cases/<date>.json runs in a throwaway copy of the repo layout (criteria + golden events). Canned drafts
-stand in for the model, so this tests the scripts: clustering, noise rules, every guard, rendering, commit,
-re-run idempotency and applying answers. It never touches the real state/, worklog/ or memory/.
+stand in for the model, so this tests the scripts: clustering, noise rules, every guard, rendering, the day review
+(reject, revise, approve), commit, re-run idempotency and applying answers. It never touches the real state/,
+worklog/ or memory/.
 """
 
 from __future__ import annotations
@@ -16,8 +17,10 @@ from typing import Any, Callable
 
 from scripts.criteria.load import load_criteria
 from scripts.gaps.resolve import apply_gaps, gaps_dir, select_gaps, stage_gap
-from scripts.memory.patch import apply_memory_patch
-from scripts.memory.store import add_question, dump_questions
+from scripts.ingest.commit_state import discard_pending
+from scripts.memory.patch import apply_memory_patch, load_patch, patch_path, review_path, write_patch
+from scripts.memory.render import entry_blocks, load_deltas, render_brag, render_log
+from scripts.memory.store import add_question, dump_questions, load_cards, load_questions
 from scripts.observability.verify import verify_step
 from scripts.step2.finalize import DraftError, finalize_discern
 from scripts.step2.prep import run_discern_prep, step2_dir
@@ -71,6 +74,13 @@ def _log_entries(root: Path, d: str) -> int:
     return sum(ln.startswith(f"### {d}: ") for ln in (root / "worklog" / "log.md").read_text(encoding="utf-8").splitlines())
 
 
+def _render_now(root: Path, crit: Any) -> tuple[str, str]:
+    """log.md and brag.md as the next writer (another day's synthesize, gap research) renders them from disk."""
+    cards, qdoc = load_cards(root), load_questions(root)
+    discerns, synths = load_deltas(root, "discern"), load_deltas(root, "synth")
+    return render_log(crit, cards, qdoc, discerns, synths), render_brag(crit, cards, qdoc, discerns, synths)
+
+
 def run_case(repo: Path, case_path: Path) -> list[str]:
     case = json.loads(case_path.read_text(encoding="utf-8"))
     d = case["date"]
@@ -117,21 +127,77 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
         synth_draft = step3_dir(root, d) / "draft.json"
         good = _resolve_clusters(case["synth_good"], kept_ids)
 
-        def synth_with(draft: dict[str, Any]) -> Callable[[], Any]:
-            return lambda: (synth_draft.write_text(json.dumps(draft), encoding="utf-8"), finalize_synth(root, d, crit))
+        def synth_with(draft: dict[str, Any]) -> Callable[[], tuple[dict[str, Any], bool]]:
+            def run() -> tuple[dict[str, Any], bool]:
+                synth_draft.write_text(json.dumps(draft), encoding="utf-8")
+                return finalize_synth(root, d, crit)
+            return run
 
         for bad in case.get("synth_bad", []):
             _expect_reject(f"synth / {bad['name']}", synth_with(_mutate(good, bad)), bad["expect"], failures)
+        write_patch(root, "resolve-gaps", d, {"memory/context.md": "staged by gap research\n"})
+        _expect_reject("synth / another memory patch is pending", synth_with(good), "already pending", failures)
+        discard_pending(root)
         try:
             synth_with(good)()
         except DraftError as exc:
             return failures + [f"good synth draft rejected: {exc.errors[:5]}"]
         _check("good synth draft accepted", True, failures)
+
+        synth_rel = f"state/deltas/{d}.synth.json"
+        praise = [f["words"] for c in case["discern_good"]["clusters"] for f in c.get("feedback", [])]
+        staged = [f["path"] for f in (load_patch(root) or {}).get("files", [])]
+        _check("synth delta is staged in the patch, not written", synth_rel in staged and not (root / synth_rel).exists(),
+               failures, f"staged {staged}")
+        _check("synthesize writes state/pending/review.md", review_path(root).exists(), failures)
+        removed = discard_pending(root)
+        _check("reject clears the patch and the review", not patch_path(root).exists() and not review_path(root).exists(),
+               failures, f"removed {removed}")
+        log, brag = _render_now(root, crit)
+        _check("a rejected day does not reach a later render of the log", f"### {d}: " not in log, failures)
+        _check("a rejected day's praise does not reach the brag doc", not any(p in brag for p in praise), failures)
+
+        run_synth_prep(root, d, crit)
+        synth_with(good)()
+        status, _ = run_synth_prep(root, d, crit)
+        _check("synth re-run with same inputs reuses the pending day", status == "reuse", failures, f"status {status}")
+        notes_path = root / "inbox" / "review" / f"{d}.md"
+        notes_path.parent.mkdir(parents=True)
+        notes_path.write_text(case["review_notes"], encoding="utf-8")
+        status, _ = run_discern_prep(root, d, crit)
+        notes2 = json.loads((step2_dir(root, d) / "bundle.json").read_text(encoding="utf-8")).get("review_notes")
+        _check("review notes force a new Step 2 judgment that sees the earlier clusters",
+               status == "bundle" and notes2 == {"text": case["review_notes"], "previous": doc["clusters"]}, failures,
+               f"status {status}, review_notes {json.dumps(notes2)[:200]}")
+        discern_with(case["discern_good"])()
+        status, _ = run_synth_prep(root, d, crit)
+        notes3 = json.loads((step3_dir(root, d) / "bundle.json").read_text(encoding="utf-8")).get("review_notes")
+        expect3 = {"text": case["review_notes"], "previous": {"entries": good["entries"], "cards": good["cards"]}}
+        _check("review notes force a new Step 3 draft that sees the earlier entries and cards",
+               status == "bundle" and notes3 == expect3, failures, f"status {status}, review_notes {json.dumps(notes3)[:200]}")
+        try:
+            _, needed = synth_with(good)()
+        except DraftError as exc:
+            return failures + [f"re-synthesizing the pending day was rejected: {exc.errors[:5]}"]
+        _check("a revised day replaces its own pending patch and needs review", needed, failures)
+
         verify_errors, _ = verify_step(root, d, 3, crit)
         _check("verify --step 3 passes on the pending patch", not verify_errors, failures, f"{verify_errors}")
+        review = review_path(root).read_text(encoding="utf-8")
+        staged = [f["path"] for f in (load_patch(root) or {}).get("files", [])]
+        _check("review lists every file the patch writes", all(p in review for p in staged), failures)
+        outline = [ln for ln in review.splitlines() if ln.startswith("#") or (ln.startswith("**") and ln.endswith("**"))]
+        _check("review shows the day by initiative, then what was not logged", outline == case["expect_review_outline"],
+               failures, f"got {outline}")
         written = apply_memory_patch(root) or []
         for rel in ("worklog/log.md", "memory/open-questions.json", "memory/context.md", "worklog/brag.md"):
             _check(f"commit writes {rel}", rel in written, failures)
+        _check("approval writes the synth delta and clears the review",
+               synth_rel in written and (root / synth_rel).exists() and not review_path(root).exists(), failures)
+        blocks = entry_blocks(review, d)
+        log = (root / "worklog" / "log.md").read_text(encoding="utf-8")
+        _check("review shows each entry exactly as it lands in the log",
+               len(blocks) == len(good["entries"]) and all(b in log for b in blocks), failures, f"{len(blocks)} blocks")
         worklog = sorted(r for r in written if r.startswith("worklog/"))
         _check("commit writes no day file", worklog == ["worklog/brag.md", "worklog/log.md"], failures, f"got {worklog}")
         outline = [ln for ln in (root / "worklog" / "log.md").read_text(encoding="utf-8").splitlines()
@@ -144,14 +210,20 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
         card_path = root / "memory" / "initiatives" / "export-reliability.md"
         _check("new initiative card created", card_path.exists(), failures)
         brag = (root / "worklog" / "brag.md").read_text(encoding="utf-8")
-        _check("brag doc carries the praise verbatim", "made the export reliable for the whole team" in brag, failures)
+        _check("brag doc carries the praise verbatim", bool(praise) and all(p in brag for p in praise), failures)
         evidence_lines = card_path.read_text(encoding="utf-8").count(f"- {d} [")
 
+        run_synth_prep(root, d, crit)
+        _, needed = synth_with(good)()
+        _check("re-running an approved day unchanged needs no review", not needed, failures)
+        n = len(good["entries"])
+        _check("review warns that approving replaces the day's entries in the log",
+               f"replaces the {n} entries for this day" in review_path(root).read_text(encoding="utf-8"), failures)
         (root / "inbox" / "answers").mkdir(parents=True)
         (root / "inbox" / "answers" / f"{d}.md").write_text(case["answers"], encoding="utf-8")
-        status, _ = run_synth_prep(root, d, crit)
-        synth_draft.write_text(json.dumps(good), encoding="utf-8")
-        synth = finalize_synth(root, d, crit)
+        run_synth_prep(root, d, crit)
+        synth, needed = synth_with(good)()
+        _check("an answer makes the re-run day need review", needed, failures)
         apply_memory_patch(root)
         again = card_path.read_text(encoding="utf-8").count(f"- {d} [")
         _check("re-running a day does not duplicate card lines", again == evidence_lines, failures,

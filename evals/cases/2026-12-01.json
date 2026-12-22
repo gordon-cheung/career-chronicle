@@ -1,6 +1,6 @@
 {
   "date": "2026-12-01",
-  "about": "Steps 2 and 3 on the golden day. Drafts stand in for the model. Bad cases mutate the good draft at a path (keys and list indexes joined by '/'); '@N' in a synth draft means the id of kept cluster N. prior_days copies those days' golden discern and synth deltas in first.",
+  "about": "Steps 2 and 3 on the golden day. Drafts stand in for the model. Bad cases mutate the good draft at a path (keys and list indexes joined by '/'); '@N' in a synth draft means the id of kept cluster N. prior_days copies those days' golden discern and synth deltas in first. review_notes is what the user says on a revise; the canned drafts stay the same, since only the scripts are under test.",
   "prior_days": ["2026-11-30"],
   "extra_events": [
     {"id": "slack:C0EXAMPLE:1764609000.000200", "source": "slack", "kind": "discussion", "version": "v1", "when": "2026-12-01T19:30:00Z", "my_role": "commenter", "direction": "outbound", "title": "Slack message", "url": "https://example.slack.com/archives/C0EXAMPLE/p1764609000000200", "text": "thanks!", "refs": [], "people": [], "private_source": true, "stats": {}},
@@ -101,6 +101,17 @@
     "### 2026-11-30: Drafted the tenant settings API design (Product, Produce, Organize, across initiatives)",
     "## Uncategorized",
     "### 2026-12-01: Reviewed the auth middleware refactor (Platform, Organize, own tasks)"
+  ],
+  "review_notes": "Keep both entries. Say the auth review was a quick look, not a deep review.\n",
+  "expect_review_outline": [
+    "# Review: 2026-12-01",
+    "## Export job reliability (new)",
+    "**New questions**",
+    "### 2026-12-01: Fixed intermittent export job failures (Product, Produce, work cell / initiative)",
+    "**Card notes**",
+    "## Uncategorized",
+    "### 2026-12-01: Reviewed the auth middleware refactor (Platform, Organize, own tasks)",
+    "## Not logged"
   ],
   "answers": "Q1: ACTUAL: 3.8s p95 in production for the week after release.\n",
   "expect_log_answer": "- Q1 (metric), 2026-12-01: 3.8s p95 in production for the week after release. (ACTUAL)",

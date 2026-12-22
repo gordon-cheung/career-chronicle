@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from scripts.prereqs.check_prereqs import print_report, run_checks
-from scripts.ingest.commit_state import apply_pending
+from scripts.ingest.commit_state import apply_pending, discard_pending
 from scripts.ingest.pipeline import run_ingest
 from scripts.ingest.sync_state import load_sync_state
 from scripts.common.paths import repo_root, state_dir
@@ -70,6 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("eval", help="Run the deterministic Step 2/3 eval cases in evals/cases/")
 
     sub.add_parser("commit-state", help="Apply the pending memory patch, then the cursor patch")
+    sub.add_parser("discard-pending", help="Reject the staged run: delete the pending patches and review")
     sub.add_parser("last-run", help="Print the last committed run timestamp, or 'none'")
 
     tr = sub.add_parser("trace", help="Print session trace from runs.jsonl")
@@ -144,14 +145,17 @@ def dispatch_step(args: argparse.Namespace, root: Path, log: RunLog) -> int:
             print(f"{status.upper()} {json.dumps(info)}")
             return 0
         if args.cmd == "synthesize":
-            doc = finalize_synth(root, args.date, crit)
+            doc, needed = finalize_synth(root, args.date, crit)
             log.write("synth_done", entries=len(doc["entries"]), cards=len(doc["cards"]),
-                      questions_added=doc["questions_added"], answers_applied=doc["answers_applied"])
-            print(f"Wrote state/deltas/{args.date}.synth.json and state/pending/memory.patch.json: "
+                      questions_added=doc["questions_added"], answers_applied=doc["answers_applied"],
+                      review_needed=needed)
+            print(f"Staged state/pending/memory.patch.json (with state/deltas/{args.date}.synth.json): "
                   f"{len(doc['entries'])} entries, {len(doc['questions_added'])} question(s) added, "
                   f"{len(doc['answers_applied'])} answer(s) applied")
             print(f"Questions added: {', '.join(doc['questions_added']) or 'none'}. "
                   f"Answers applied: {', '.join(doc['answers_applied']) or 'none'}.")
+            print("Review: state/pending/review.md")
+            print(f"review: {'needed' if needed else 'none'}")
             return 0
         if args.cmd == "gaps-select":
             sel = select_gaps(root, args.date)
@@ -217,6 +221,11 @@ def dispatch(args: argparse.Namespace, root: Path, log: RunLog) -> int:
         code = apply_pending(root)
         log.write("state_committed" if code == 0 else "state_not_committed")
         return code
+    if args.cmd == "discard-pending":
+        removed = discard_pending(root)
+        log.write("state_discarded", files=removed)
+        print(f"Discarded: {', '.join(removed)}" if removed else "Nothing pending.")
+        return 0
     if args.cmd == "last-run":
         print(load_sync_state(state_dir(root) / "sync_state.json").get("last_success_run") or "none")
         return 0

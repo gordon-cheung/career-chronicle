@@ -1,6 +1,7 @@
 """Step 3 finalizer: validate the model's draft, render the worklog, and stage everything as one memory patch.
 
-Writes state/deltas/<date>.synth.json and state/pending/memory.patch.json. commit-state applies the patch.
+Writes state/pending/memory.patch.json, which carries the day's synth delta, and state/pending/review.md, the view
+of that patch the user approves. commit-state applies the patch; state/deltas/<date>.synth.json exists only then.
 """
 
 from __future__ import annotations
@@ -14,9 +15,11 @@ from scripts.common.guards import check_citations, check_embedded_quotes, check_
 from scripts.common.redact import redact_text
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
-from scripts.ingest.writers import write_json
-from scripts.memory.patch import write_patch
-from scripts.memory.render import ROLE_LABELS, load_deltas, render_brag, render_context, render_log
+from scripts.ingest.writers import atomic_write_text
+from scripts.memory.patch import load_patch, review_path, write_patch
+from scripts.memory.render import (
+    ROLE_LABELS, first_line, load_deltas, render_brag, render_context, render_log, render_review,
+)
 from scripts.memory.store import (
     UNCATEGORIZED, Card, add_question, answered_impact_lines, dump_questions, initiative_id, load_answers, load_cards,
     load_questions, new_card, render_card,
@@ -104,10 +107,6 @@ def _drop_dated(lines: list[str], date_str: str) -> list[str]:
     return [ln for ln in lines if not ln.startswith(f"- {date_str}")]
 
 
-def _first_line(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip()[:140]
-
-
 def update_cards(cards: dict[str, Card], date_str: str, discern: dict[str, Any], draft: dict[str, Any],
                  events: dict[str, dict[str, Any]], qdoc: dict[str, Any]) -> dict[str, Card]:
     """Apply today's clusters and card notes. Re-running a day replaces that day's dated lines, never duplicates."""
@@ -137,7 +136,7 @@ def update_cards(cards: dict[str, Card], date_str: str, discern: dict[str, Any],
             e = events.get(eid)
             if e:
                 link = f" ({e['url']})" if e.get("url") else ""
-                log.append(f"- {date_str} [{e['source']}] {_first_line(e.get('title') or e.get('text', ''))}{link}")
+                log.append(f"- {date_str} [{e['source']}] {first_line(e.get('title') or e.get('text', ''))}{link}")
         card.sections["Evidence log"] = "\n".join(log)
 
     for cid, card in touched.items():
@@ -179,12 +178,17 @@ def apply_answers(qdoc: dict[str, Any], answers: dict[str, str], date_str: str) 
     return applied
 
 
-def finalize_synth(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
+def finalize_synth(root: Path, date_str: str, crit: Criteria) -> tuple[dict[str, Any], bool]:
+    """Stage the day for review. Returns (synth delta, review needed: approving changes log.md or brag.md)."""
     out_dir = step3_dir(root, date_str)
     bundle_path, draft_path = out_dir / "bundle.json", out_dir / "draft.json"
     for p, hint in ((bundle_path, "run synth-prep first"), (draft_path, "write the draft first")):
         if not p.exists():
             raise DraftError([f"{p.relative_to(root)} is missing; {hint}"])
+    pending = load_patch(root)
+    if pending and (pending["created_by"], pending["date"]) != ("synthesize", date_str):
+        raise DraftError([f"a memory patch from {pending['created_by']} for {pending['date']} is already pending; "
+                          "approve it (commit-state) or reject it (discard-pending) first"])
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
     try:
         draft = json.loads(draft_path.read_text(encoding="utf-8"))
@@ -232,6 +236,10 @@ def finalize_synth(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
     files["memory/context.md"] = render_context(date_str, all_cards, qdoc, synths)
     files["worklog/log.md"] = render_log(crit, all_cards, qdoc, discerns, synths)
     files["worklog/brag.md"] = render_brag(crit, all_cards, qdoc, discerns, synths)
-    write_json(synth_path(root, date_str), synth)
+    files[synth_path(root, date_str).relative_to(root).as_posix()] = json.dumps(synth, indent=2, ensure_ascii=False) + "\n"
+    review = render_review(crit, all_cards, qdoc, discerns, synths, date_str, events, files, root)
     write_patch(root, "synthesize", date_str, files)
-    return synth
+    atomic_write_text(review_path(root), review)
+    needed = any(not (root / rel).exists() or (root / rel).read_text(encoding="utf-8") != files[rel]
+                 for rel in ("worklog/log.md", "worklog/brag.md"))
+    return synth, needed

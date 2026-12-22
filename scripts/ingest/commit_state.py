@@ -1,4 +1,6 @@
-"""Apply pending patches after a successful run: the memory patch (worklog/, memory/) first, then the sync cursor."""
+"""Settle a staged run. commit-state approves it: the memory patch (worklog/, memory/, the synth delta) first, then
+the sync cursor. discard-pending rejects it: every pending patch and the review are deleted, nothing else is touched.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +10,11 @@ from pathlib import Path
 
 from scripts.ingest.sync_state import load_sync_state, save_sync_state
 from scripts.common.paths import repo_root, state_dir
-from scripts.memory.patch import apply_memory_patch
+from scripts.memory.patch import apply_memory_patch, patch_path, review_path
+
+
+def sync_patch_path(root: Path) -> Path:
+    return state_dir(root) / "pending" / "sync_state.patch.json"
 
 
 def apply_pending(root: Path | None = None) -> int:
@@ -18,7 +24,7 @@ def apply_pending(root: Path | None = None) -> int:
         print(f"Applied memory patch: {len(written)} file(s).")
         for rel in written:
             print(f"  {rel}")
-    pending = state_dir(root) / "pending" / "sync_state.patch.json"
+    pending = sync_patch_path(root)
     target = state_dir(root) / "sync_state.json"
     if not pending.exists():
         if written is None:
@@ -30,6 +36,16 @@ def apply_pending(root: Path | None = None) -> int:
     pending.unlink()
     print("Applied sync_state patch.")
     return 0
+
+
+def discard_pending(root: Path) -> list[str]:
+    """Delete the pending patches and review. Returns the paths removed. The day's Step 1 and 2 files stay as inputs."""
+    removed = []
+    for path in (patch_path(root), sync_patch_path(root), review_path(root)):
+        if path.exists():
+            path.unlink()
+            removed.append(path.relative_to(root).as_posix())
+    return removed
 
 
 def main() -> None:

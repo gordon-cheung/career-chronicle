@@ -48,7 +48,7 @@ Spec: `docs/process.md`, section "Gap research". Rules: `AGENTS.md`. Run from th
    most 2 times.
 7. **Review and commit.** Show the user each answer with its quote and link. Only after they agree, run
    `.venv/bin/python -m scripts commit-state`, then `git add memory worklog && git commit -m "resolve gaps DATE"`.
-   If they disagree, delete `state/pending/memory.patch.json` instead.
+   If they disagree, run `.venv/bin/python -m scripts discard-pending` instead.
 
 ## Failure rules
 

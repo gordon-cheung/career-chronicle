@@ -5,7 +5,18 @@
 Each `cases/<date>.json` runs against `golden/<date>.events.jsonl` (plus the case's `extra_events`) in a throwaway
 directory. Canned drafts stand in for the model; bad cases mutate the good draft at a path and name the error they must
 produce. Covered: candidate clusters, noise rules, every Step 2, Step 3 and gap guard, rendering, commit, re-run
-idempotency, answers, gap budget. Add a case for every bug found in a real run. Never put unredacted data in a case.
+idempotency, answers, gap budget, and the day review:
+
+- the synth delta is staged in the memory patch, not written, until approval, and approval writes it;
+- `state/pending/review.md` is written, lists every staged file, has the `expect_review_outline` headings, and shows
+  each entry exactly as it lands in `worklog/log.md`;
+- after `discard-pending`, a later render of `log.md` has no entry for the day and `brag.md` has none of its praise;
+- `review_notes` in the case force new Step 2 and Step 3 bundles that carry the notes and the earlier result as
+  `previous`;
+- re-running an approved day unchanged needs no review and shows the replace banner; an answer makes it need review;
+- `synthesize` refuses while a gap research patch is pending, and replaces its own patch for the same day.
+
+Add a case for every bug found in a real run. Never put unredacted data in a case.
 
 ## Step 1: manual checks
 

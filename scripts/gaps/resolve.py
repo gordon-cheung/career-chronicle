@@ -138,7 +138,7 @@ def apply_gaps(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
         if not p.exists():
             raise DraftError([f"{p.relative_to(root)} is missing; {hint}"])
     if patch_path(root).exists():
-        raise DraftError(["a memory patch is already pending; run commit-state (or discard it) first"])
+        raise DraftError(["a memory patch is already pending; approve it (commit-state) or reject it (discard-pending) first"])
     selection = json.loads(sel_path.read_text(encoding="utf-8"))
     try:
         draft = json.loads(draft_path.read_text(encoding="utf-8"))

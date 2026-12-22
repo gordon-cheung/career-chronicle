@@ -77,10 +77,17 @@ flowchart TD
     M2 --> DV["discern: accounting, ids, exact quotes, feedback source"] --> D["DATE.discern.json"]
     D --> SP["synth-prep"] --> B3["state/raw/step3/DATE/bundle.json"] --> M3["Model: draft.json<br/>entries, card notes, questions"]
     M3 --> SV["synthesize: citations, quotes, URLs, What/How or gap"]
-    SV --> S["DATE.synth.json"]
-    SV --> MP["state/pending/memory.patch.json<br/>worklog/log.md, cards, questions, context.md, brag.md"]
-    MP --> CS2["commit-state"] --> W["worklog/ and memory/"]
+    SV --> MP["state/pending/memory.patch.json<br/>worklog/log.md, cards, questions, context.md, brag.md, DATE.synth.json"]
+    SV --> RV["state/pending/review.md"]
+    RV --> U2{"User verdict"}
+    U2 -->|approve| CS2["commit-state"] --> W["worklog/, memory/ and DATE.synth.json"]
+    U2 -->|revise| RN["inbox/review/DATE.md"] --> DP
+    U2 -->|reject| DPD["discard-pending"]
+    MP --> CS2
 ```
+
+Nothing reaches `worklog/` or `memory/` before the user approves the day's review (`docs/process.md` section 6.6).
+The synth delta travels in the memory patch, so a rejected or abandoned day leaves nothing a renderer can pick up.
 
 `/cc-resolve-gaps` runs separately: `gaps-select`, read-only MCP searches staged per question with
 `stage-mcp --gap`, a draft of findings, then `resolve-gaps` checks every quote and URL against the staged payloads and
@@ -106,6 +113,7 @@ writes a memory patch the user approves.
 | How are drafts checked? | `scripts/common/guards.py`, `scripts/step2/finalize.py`, `scripts/step3/finalize.py` |
 | Why was an event kept, discarded or grouped? | `state/deltas/DATE.discern.json` |
 | What did a day write to the worklog and memory? | `state/deltas/DATE.synth.json`, `git log worklog memory` |
+| What will the pending day add if approved? | `state/pending/review.md`; the user's change requests are in `inbox/review/DATE.md` |
 | How is quality checked today? | `python -m scripts eval` (`evals/cases/`), `verify --step 2\|3`, `evals/README.md` |
 | What commands ran, and how did they end? | `state/logs/runs.jsonl`, `python -m scripts trace --last` |
 | Hook config and MCP payload capture? | `.cursor/hooks.json`, `scripts/observability/hook/`, `state/raw/trace/` |
@@ -119,9 +127,9 @@ Scripts are grouped by the phase that owns them. Code used by more than one phas
 | `scripts/cli.py`, `__main__.py` | all | Command dispatch only |
 | `scripts/common/` | shared | `paths`, `validate`, `redact`, `guards` (quote, citation, URL, What/How) |
 | `scripts/criteria/` | shared | `load` (parse and validate `criteria/criteria.md`, competency index) |
-| `scripts/memory/` | shared | `store` (cards, open questions, answers), `patch` (memory patch), `render` (context, brag) |
+| `scripts/memory/` | shared | `store` (cards, open questions, answers, review notes), `patch` (memory patch), `render` (context, log, brag, review) |
 | `scripts/prereqs/` | step 0 | `check_prereqs` |
-| `scripts/ingest/` | step 1 | `pipeline`, `fetchers/`, `models`, `dedupe`, `writers`, `sync_state`, `stage_mcp`, `commit_state` |
+| `scripts/ingest/` | step 1 | `pipeline`, `fetchers/`, `models`, `dedupe`, `writers`, `sync_state`, `stage_mcp`, `commit_state` (commit and discard) |
 | `scripts/step2/` | step 2 | `refs` (references, clustering, alias match), `prep`, `finalize` |
 | `scripts/step3/` | step 3 | `prep`, `finalize` (validation, card updates, worklog rendering) |
 | `scripts/gaps/` | gap research | `resolve` (select, stage, apply) |

@@ -43,6 +43,16 @@ def answers_path(root: Path, date_str: str) -> Path:
     return root / "inbox" / "answers" / f"{date_str}.md"
 
 
+def review_notes_path(root: Path, date_str: str) -> Path:
+    return root / "inbox" / "review" / f"{date_str}.md"
+
+
+def load_review_notes(root: Path, date_str: str) -> str | None:
+    """The user's corrections to earlier drafts of this day, verbatim. Direction for Steps 2 and 3, never evidence."""
+    path = review_notes_path(root, date_str)
+    return path.read_text(encoding="utf-8") if path.exists() else None
+
+
 # ------------------------------------------------------------------ cards
 
 @dataclass

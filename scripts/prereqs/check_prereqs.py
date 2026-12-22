@@ -79,15 +79,19 @@ def check_sync_state(root: Path) -> CheckResult:
 
 
 def check_pending_patch(root: Path) -> CheckResult:
-    stale = [n for n in ("sync_state.patch.json", "memory.patch.json") if (state_dir(root) / "pending" / n).exists()]
-    if stale:
-        return CheckResult(
-            "state:pending",
-            "fail",
-            f"Stale pending patch ({', '.join(stale)}): the previous run did not finish. "
-            "Run commit-state or delete the patch.",
-        )
-    return CheckResult("state:pending", "ok", "No stale pending patch")
+    pending = state_dir(root) / "pending"
+    stale = [n for n in ("sync_state.patch.json", "memory.patch.json") if (pending / n).exists()]
+    if not stale:
+        return CheckResult("state:pending", "ok", "No stale pending patch")
+    review = pending / "review.md"
+    if review.exists():
+        day = review.read_text(encoding="utf-8").partition("\n")[0].removeprefix("# Review: ")
+        return CheckResult("state:pending", "fail",
+                           f"{day} awaits review (state/pending/review.md): run /cc-daily-sync to approve, revise "
+                           "or reject it.")
+    return CheckResult("state:pending", "fail",
+                       f"Stale pending patch ({', '.join(stale)}): the previous run did not finish. "
+                       "Run commit-state to apply it or discard-pending to drop it.")
 
 
 def check_criteria(root: Path) -> CheckResult:

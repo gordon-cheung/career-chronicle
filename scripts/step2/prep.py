@@ -1,7 +1,7 @@
 """Step 2 preparation: build the bundle the model judges. See docs/process.md section 5.
 
 Inputs : state/deltas/<date>.events.jsonl, inbox/daily/<date>.md (already an event), inbox/answers/<date>.md,
-         criteria/criteria.md, memory/initiatives/*.md, memory/open-questions.json.
+         inbox/review/<date>.md, criteria/criteria.md, memory/initiatives/*.md, memory/open-questions.json.
 Outputs: state/raw/step2/<date>/bundle.json, or a finalized state/deltas/<date>.discern.json when nothing needs
          judgment, or nothing when the existing discern.json already matches the inputs (reuse).
 """
@@ -17,7 +17,10 @@ from typing import Any
 from scripts.common.paths import state_dir
 from scripts.criteria.load import ROLE_IDS, STEP2_SECTIONS, Criteria
 from scripts.ingest.writers import write_json
-from scripts.memory.store import load_answers, load_cards, load_questions, open_questions, questions_path
+from scripts.memory.store import (
+    answers_path, load_answers, load_cards, load_questions, load_review_notes, open_questions, questions_path,
+    review_notes_path,
+)
 from scripts.step2.refs import alias_matches, cluster_events, cluster_id, extract_refs
 
 EXCERPT_CHARS = 600
@@ -56,14 +59,20 @@ def memory_fingerprint(root: Path) -> str:
     return h.hexdigest()
 
 
+def hash_inbox(h: Any, root: Path, date_str: str) -> None:
+    """Add the day's answers and review notes to an input hash, so either one forces a new decision."""
+    for p in (answers_path(root, date_str), review_notes_path(root, date_str)):
+        if p.exists():
+            h.update(p.relative_to(root).as_posix().encode())
+            h.update(p.read_bytes())
+
+
 def step2_input_hash(root: Path, date_str: str, crit: Criteria) -> str:
     h = hashlib.sha256()
     h.update(events_path(root, date_str).read_bytes())
     h.update(crit.sha256.encode())
     h.update(memory_fingerprint(root).encode())
-    ap = root / "inbox" / "answers" / f"{date_str}.md"
-    if ap.exists():
-        h.update(ap.read_bytes())
+    hash_inbox(h, root, date_str)
     return h.hexdigest()[:32]
 
 
@@ -117,6 +126,9 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, events: list[dict[st
         })
 
     qdoc = load_questions(root)
+    notes = load_review_notes(root, date_str)
+    final = discern_path(root, date_str)
+    previous = json.loads(final.read_text(encoding="utf-8"))["clusters"] if final.exists() else None
     return {
         "date": date_str,
         "input_hash": input_hash,
@@ -162,6 +174,7 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, events: list[dict[st
         ],
         "candidate_clusters": clusters,
         "rule_discards": rule_discards,
+        **({"review_notes": {"text": notes, "previous": previous}} if notes is not None else {}),
     }
 
 

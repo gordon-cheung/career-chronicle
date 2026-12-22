@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://career-chronicle.local/schemas/memory_patch.schema.json",
   "title": "MemoryPatch",
-  "description": "state/pending/memory.patch.json. Full new contents of files under worklog/ and memory/. Applied by commit-state.",
+  "description": "state/pending/memory.patch.json. Full new contents of files under worklog/ and memory/, and for synthesize the day's state/deltas/<date>.synth.json, which exists on disk only once the day is approved. Applied by commit-state.",
   "type": "object",
   "required": ["schema_version", "created_by", "date", "files"],
   "additionalProperties": false,
@@ -17,7 +17,10 @@
         "required": ["path", "content"],
         "additionalProperties": false,
         "properties": {
-          "path": { "type": "string", "pattern": "^(worklog|memory)/[A-Za-z0-9_./-]+$" },
+          "path": {
+            "type": "string",
+            "pattern": "^((worklog|memory)/[A-Za-z0-9_./-]+|state/deltas/[0-9]{4}-[0-9]{2}-[0-9]{2}\\.synth\\.json)$"
+          },
           "content": { "type": "string" }
         }
       }
