@@ -13,8 +13,9 @@ Read-only. Fixes nothing. Writes no files. Run from the repository root.
 .venv/bin/python -m scripts check-prereqs
 ```
 
-Exit 1 is a hard failure and stops everything: invalid `config/sources.yaml`, invalid `state/sync_state.json`, or a
-stale `state/pending/sync_state.patch.json`. For a stale patch, ask the user whether to run
+Exit 1 is a hard failure and stops everything: invalid `config/sources.yaml`, invalid `state/sync_state.json`, an
+invalid `criteria/criteria.md`, or a stale patch in `state/pending/` (`sync_state.patch.json` or
+`memory.patch.json`). For a stale patch, ask the user whether to run
 `.venv/bin/python -m scripts commit-state` or delete the patch. Warnings (dirty git tree, last read manifest with a
 source not ok) do not block.
 

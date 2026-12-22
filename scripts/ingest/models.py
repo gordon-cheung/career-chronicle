@@ -23,10 +23,14 @@ class Event:
     refs: list[str] = field(default_factory=list)
     people: list[dict[str, str]] = field(default_factory=list)
     private_source: bool = False
+    direction: str | None = None
     stats: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        if d["direction"] is None:
+            del d["direction"]
+        return d
 
 
 def make_event_id(source: str, *parts: str) -> str:

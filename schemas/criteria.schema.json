@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://career-chronicle.local/schemas/criteria.schema.json",
+  "title": "CriteriaFrontMatter",
+  "description": "YAML front matter of criteria/criteria.md.",
+  "type": "object",
+  "required": ["profile", "radius_scale", "noise_rules", "goals"],
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "type": "object",
+      "required": ["current_level", "next_level", "levels"],
+      "properties": {
+        "person": { "type": "string" },
+        "organization": { "type": "string" },
+        "current_level": { "type": "string" },
+        "next_level": { "type": "string" },
+        "levels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["title", "expected_radius"],
+            "properties": { "title": { "type": "string" }, "expected_radius": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "radius_scale": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "additionalProperties": false,
+        "properties": { "id": { "type": "string", "pattern": "^[a-z_]+$" }, "label": { "type": "string" } }
+      }
+    },
+    "noise_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "reason": { "type": "string" },
+          "sources": { "type": "array", "items": { "type": "string" } },
+          "title_regex": { "type": "string" },
+          "text_regex": { "type": "string" }
+        }
+      }
+    },
+    "goals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "text", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^G[0-9]+$" },
+          "text": { "type": "string" },
+          "status": { "enum": ["open", "met", "missed"] }
+        }
+      }
+    }
+  }
+}

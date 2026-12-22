@@ -79,13 +79,26 @@ def check_sync_state(root: Path) -> CheckResult:
 
 
 def check_pending_patch(root: Path) -> CheckResult:
-    if (state_dir(root) / "pending" / "sync_state.patch.json").exists():
+    stale = [n for n in ("sync_state.patch.json", "memory.patch.json") if (state_dir(root) / "pending" / n).exists()]
+    if stale:
         return CheckResult(
             "state:pending",
             "fail",
-            "Stale pending patch: the previous run did not finish. Run commit-state or delete the patch.",
+            f"Stale pending patch ({', '.join(stale)}): the previous run did not finish. "
+            "Run commit-state or delete the patch.",
         )
     return CheckResult("state:pending", "ok", "No stale pending patch")
+
+
+def check_criteria(root: Path) -> CheckResult:
+    from scripts.criteria.load import load_criteria
+
+    crit, errors, warnings = load_criteria(root)
+    if errors:
+        return CheckResult("criteria", "fail", f"criteria/criteria.md: {'; '.join(errors[:3])}")
+    if warnings:
+        return CheckResult("criteria", "warn", f"{len(crit.competencies)} competencies; {'; '.join(warnings[:3])}")
+    return CheckResult("criteria", "ok", f"criteria/criteria.md OK ({len(crit.competencies)} competencies)")
 
 
 def check_mcp_identities(root: Path) -> CheckResult:
@@ -152,6 +165,7 @@ def run_checks(root: Path | None = None) -> PrereqReport:
         report.results.append(CheckResult("config:identities", "ok", "identities present"))
     report.results.append(check_sync_state(root))
     report.results.append(check_pending_patch(root))
+    report.results.append(check_criteria(root))
     report.results.append(check_mcp_identities(root))
     report.results.append(check_agent_chat_roots(root))
     report.results.append(check_last_read(root))

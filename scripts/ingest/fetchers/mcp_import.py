@@ -9,7 +9,7 @@ Expected query names (all optional; a missing file is reported as ``missing`` in
     github-author, github-reviewed, github-commented   -> GitHub search_pull_requests results
     jira-assigned, jira-reported                       -> Atlassian searchJiraIssuesUsingJql results
     confluence-contrib                                 -> Atlassian searchConfluence results
-    slack-mine, slack-mentions                         -> Slack slack_search_public_and_private results
+    slack-mine, slack-mentions, slack-with             -> Slack slack_search_public_and_private results
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ QUERIES: dict[str, list[str]] = {
     "github": ["github-author", "github-reviewed", "github-commented"],
     "jira": ["jira-assigned", "jira-reported"],
     "confluence": ["confluence-contrib"],
-    "slack": ["slack-mine", "slack-mentions"],
+    "slack": ["slack-mine", "slack-mentions", "slack-with"],
 }
 
 ROLE_PRIORITY = ["author", "assignee", "reviewer", "commenter", "mentioned", "attendee", "self_reported"]
@@ -204,10 +204,83 @@ def _slack_ts(ts: str, tz: str) -> str:
     return (dt - timedelta(hours=off)).replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+# The detailed response format ("### Result N of M" blocks with Channel/From/Time/Message_ts/Permalink/Text fields).
+_RESULT_SPLIT = re.compile(r"(?m)^### Result \d+ of \d+\s*$")
+_FIELD = re.compile(r"(?m)^(Channel|Participants|From|Time|Message_ts|Permalink):[ \t]*(.*)$")
+_ID = re.compile(r"\(ID: (\w+)\)")
+_PERMALINK = re.compile(r"\((https://[^)\s]+)\)")
+_THREAD_TS = re.compile(r"[?&]thread_ts=([\d.]+)")
+
+
+def _parse_slack_detailed(
+    text: str, my_id: str, include_self_dm: bool, drops: list[dict] | None
+) -> list[Event]:
+    out: list[Event] = []
+    for block in _RESULT_SPLIT.split(text)[1:]:
+        fields = {k: v.strip() for k, v in _FIELD.findall(block)}
+        body_match = re.search(r"(?ms)^Text:[ \t]*\n?(.*?)(?=^---\s*$|\Z)", block)
+        body = body_match.group(1) if body_match else ""
+        body = "\n".join(re.sub(r"^>\s?", "", line) for line in body.splitlines()).strip()
+        channel = fields.get("Channel", "")
+        cid = (_ID.search(channel) or _ID.search("(ID: unknown)")).group(1)
+        sender = fields.get("From", "")
+        sender_id = (_ID.search(sender).group(1) if _ID.search(sender) else "")
+        sender_name = re.split(r"\s*[<(]", sender, maxsplit=1)[0].strip()
+        msg_ts = fields.get("Message_ts", "")
+        ts = _TS.search(fields.get("Time", ""))
+        if not (msg_ts and ts and body):
+            continue
+        when = _slack_ts(ts.group(1), ts.group(2))
+        eid = make_event_id("slack", cid, msg_ts)
+        participants = _ID.findall(fields.get("Participants", ""))
+        is_dm = channel.startswith("DM") or channel.startswith("Group DM")
+        if "[BOT]" in sender:
+            if drops is not None:
+                drops.append({"id": eid, "source": "slack", "when": when, "reason": "bot"})
+            continue
+        if is_dm and participants and set(participants) == {my_id}:
+            if not include_self_dm:
+                if drops is not None:
+                    drops.append({"id": eid, "source": "slack", "when": when, "reason": "self_dm"})
+                continue
+        link = _PERMALINK.search(fields.get("Permalink", ""))
+        url = link.group(1) if link else ""
+        thread = _THREAD_TS.search(url)
+        direction = "outbound" if sender_id == my_id else "inbound"
+        people = [{"name": sender_name, "role": "author"}]
+        names = [n.strip() for n in re.sub(r"\s*\(ID: \w+\)", "", fields.get("Participants", "")).split(",")]
+        people += [{"name": n, "role": "participant"} for n in names if n and n != sender_name]
+        out.append(
+            Event(
+                id=eid,
+                source="slack",
+                kind="discussion",
+                version=content_version(body),
+                when=when,
+                my_role="commenter" if direction == "outbound" else "mentioned",
+                title=body.splitlines()[0][:80],
+                url=url,
+                text=redact_text(body[:MAX_TEXT]),
+                refs=[f"slack:thread:{cid}:{thread.group(1) if thread else msg_ts}"],
+                people=people,
+                private_source=not channel.startswith("#"),
+                direction=direction,
+                stats={"channel": channel.split(" (ID:")[0]},
+            )
+        )
+    return out
+
+
 def parse_slack(
-    payload: dict[str, Any], query: str, include_self_dm: bool = False, drops: list[dict] | None = None
+    payload: dict[str, Any],
+    query: str,
+    include_self_dm: bool = False,
+    drops: list[dict] | None = None,
+    my_id: str = "",
 ) -> list[Event]:
     text = payload.get("results", "") if isinstance(payload, dict) else ""
+    if "### Result " in text:
+        return _parse_slack_detailed(text, my_id, include_self_dm, drops)
     if "## Messages" in text:
         text = text.split("## Messages", 1)[1]
     role = "commenter" if query == "slack-mine" else "mentioned"
@@ -370,7 +443,7 @@ def import_mcp(
                 elif source == "confluence":
                     evs = parse_confluence(payload, (config.get("confluence") or {}).get("base_url", ""))
                 else:
-                    evs = parse_slack(payload, name, include_self_dm, result.drops)
+                    evs = parse_slack(payload, name, include_self_dm, result.drops, ids.get("slack_user_id", ""))
             except (KeyError, TypeError, ValueError) as e:
                 reason = f"unparsable ({type(e).__name__})"
                 record.update(status="failed", error=reason)

@@ -1,6 +1,13 @@
-# Evals (Step 1)
+# Evals
 
-Manual checks. There is no test runner.
+## Steps 2 and 3, gap research: `python -m scripts eval`
+
+Each `cases/<date>.json` runs against `golden/<date>.events.jsonl` (plus the case's `extra_events`) in a throwaway
+directory. Canned drafts stand in for the model; bad cases mutate the good draft at a path and name the error they must
+produce. Covered: candidate clusters, noise rules, every Step 2, Step 3 and gap guard, rendering, commit, re-run
+idempotency, answers, gap budget. Add a case for every bug found in a real run. Never put unredacted data in a case.
+
+## Step 1: manual checks
 
 ## Fixtures
 - `golden/2026-12-01.events.jsonl`: synthetic events conforming to `schemas/event.schema.json`. All values are fictional.
@@ -10,7 +17,7 @@ Manual checks. There is no test runner.
 ## Checklist for a day's output
 Run `/cc-daily-sync` for a real day, then check `state/deltas/<date>.events.jsonl` and `<date>.read.json`:
 
-1. `read.json` validates (the command fails otherwise) and lists all 8 queries with `tool` and `arguments` set.
+1. `read.json` validates (the command fails otherwise) and lists all 9 queries with `tool` and `arguments` set.
 2. Every query `status` is `ok`, or the reason is understood. No `truncated` query is accepted as a complete day.
 3. Every event dated on the logged day in the raw files appears in `events.jsonl`, or in `dropped[]` with a reason.
 4. No event in `events.jsonl` is dated after the end of the logged day.

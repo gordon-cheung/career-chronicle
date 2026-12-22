@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-01",
+  "about": "Steps 2 and 3 on the golden day. Drafts stand in for the model. Bad cases mutate the good draft at a path (keys and list indexes joined by '/'); '@N' in a synth draft means the id of kept cluster N.",
+  "extra_events": [
+    {"id": "slack:C0EXAMPLE:1764609000.000200", "source": "slack", "kind": "discussion", "version": "v1", "when": "2026-12-01T19:30:00Z", "my_role": "commenter", "direction": "outbound", "title": "Slack message", "url": "https://example.slack.com/archives/C0EXAMPLE/p1764609000000200", "text": "thanks!", "refs": [], "people": [], "private_source": true, "stats": {}},
+    {"id": "github:pr:example-org/example-repo#102", "source": "github", "kind": "code_change", "version": "v1", "when": "2026-12-01T20:00:00Z", "my_role": "author", "title": "chore(deps): bump requests to 2.32", "url": "https://github.com/example-org/example-repo/pull/102", "text": "", "refs": [], "people": [], "private_source": false, "stats": {}}
+  ],
+  "expect_rule_discards": ["slack:C0EXAMPLE:1764609000.000200", "github:pr:example-org/example-repo#102"],
+  "expect_clusters": [
+    ["github:pr:example-org/example-repo#101", "jira:PROJ-123", "slack:C0EXAMPLE:1764608000.000100"],
+    ["github:pr:example-org/example-repo#98"]
+  ],
+  "discern_good": {
+    "clusters": [
+      {
+        "events": ["github:pr:example-org/example-repo#101", "jira:PROJ-123", "slack:C0EXAMPLE:1764608000.000100"],
+        "decision": "keep",
+        "label": "Fixed intermittent export job failures with retry and backoff",
+        "initiative": "new:export-reliability",
+        "initiative_name": "Export job reliability",
+        "work_type": ["produce"],
+        "impact_kind": "product",
+        "radius": "team",
+        "role": "sole_owner",
+        "competencies": [{"id": "debugging-application-support", "next_level": false}],
+        "evidence": [{"event_id": "github:pr:example-org/example-repo#101", "quote": "Export p95 dropped from 9s to 4s in staging."}],
+        "feedback": [{"from": "teammate", "seniority": "unknown", "words": "that retry fix made the export reliable for the whole team", "about": "export retry fix", "event_id": "slack:C0EXAMPLE:1764608000.000100", "kind": "praise"}],
+        "gaps": [{"type": "metric", "ask": "What is the export p95 in production after the retry fix shipped?"}]
+      },
+      {
+        "events": ["github:pr:example-org/example-repo#98"],
+        "decision": "keep",
+        "label": "Reviewed the auth middleware refactor",
+        "initiative": "new:auth-middleware",
+        "initiative_name": "Auth middleware refactor",
+        "work_type": ["organize"],
+        "impact_kind": "platform",
+        "radius": "own",
+        "role": "reviewer",
+        "competencies": [{"id": "quality", "next_level": false}],
+        "evidence": [{"event_id": "github:pr:example-org/example-repo#98", "quote": "Reviewed and requested changes on token expiry handling."}]
+      }
+    ]
+  },
+  "discern_bad": [
+    {"name": "fabricated quote", "path": "clusters/0/evidence/0/quote", "value": "Export p95 dropped from 9s to 2s in production.", "expect": "not an exact substring"},
+    {"name": "event left out", "path": "clusters/1", "delete": true, "expect": "in no cluster"},
+    {"name": "unknown competency", "path": "clusters/0/competencies/0/id", "value": "wizardry", "expect": "unknown competency"},
+    {"name": "unknown radius", "path": "clusters/0/radius", "value": "galaxy", "expect": "not in radius_scale"},
+    {"name": "self praise", "path": "clusters/0/feedback/0/event_id", "value": "github:pr:example-org/example-repo#101", "expect": "feedback must come from someone else"},
+    {"name": "stretch without a note", "path": "clusters/0/stretch", "value": true, "expect": "stretch needs"},
+    {"name": "event outside the cluster", "path": "clusters/1/evidence/0/event_id", "value": "jira:PROJ-123", "expect": "not in this cluster"}
+  ],
+  "synth_good": {
+    "entries": [
+      {
+        "cluster": "@0",
+        "headline": "Fixed intermittent export job failures",
+        "what_i_did": "Added exponential backoff to the export job (PROJ-123).",
+        "result": "Export p95 dropped from 9s to 4s in staging.",
+        "how": "Traced the intermittent failures and added retry with backoff.",
+        "quotes": [{"event_id": "github:pr:example-org/example-repo#101", "quote": "Export p95 dropped from 9s to 4s in staging."}],
+        "cites": ["github:pr:example-org/example-repo#101", "jira:PROJ-123", "slack:C0EXAMPLE:1764608000.000100"]
+      },
+      {
+        "cluster": "@1",
+        "headline": "Reviewed the auth middleware refactor",
+        "what_i_did": "Reviewed PROJ-140 and requested changes on token expiry handling.",
+        "result": null,
+        "result_gap": "outcome of the review",
+        "how": "Focused the review on token expiry handling.",
+        "cites": ["github:pr:example-org/example-repo#98"]
+      }
+    ],
+    "cards": [
+      {
+        "initiative": "export-reliability",
+        "what_it_is": "Making the export job succeed when it fails intermittently.",
+        "impact": ["Export p95 dropped from 9s to 4s in staging (PROJ-123)."],
+        "my_part": ["Wrote the retry with exponential backoff."],
+        "cites": ["github:pr:example-org/example-repo#101"]
+      }
+    ],
+    "open_questions": []
+  },
+  "synth_bad": [
+    {"name": "invented URL", "path": "entries/0/what_i_did", "value": "Added backoff, see https://github.com/example-org/example-repo/pull/999", "expect": "URL not found"},
+    {"name": "invented quotation", "path": "entries/0/how", "value": "The team said \"this saved us hours every week\" afterwards.", "expect": "quoted text not found"},
+    {"name": "no result and no gap", "path": "entries/1/result_gap", "value": null, "expect": "needs a result"},
+    {"name": "cites outside the cluster", "path": "entries/1/cites", "value": ["github:pr:example-org/example-repo#101"], "expect": "not an allowed source"},
+    {"name": "entry missing", "path": "entries/1", "delete": true, "expect": "needs exactly one entry"}
+  ],
+  "answers": "Q1: ACTUAL: 3.8s p95 in production for the week after release.\n",
+  "gap": {
+    "initiative": "export-reliability",
+    "type": "outcome",
+    "ask": "Did export failure tickets drop after the retry fix?",
+    "payload": {"key": "PROJ-123", "fields": {"resolution": "Done", "comment": "Zero export failure tickets in the two weeks since the retry fix shipped."}, "url": "https://example.atlassian.net/browse/PROJ-123"},
+    "result": {"status": "resolved", "answer": "Zero export failure tickets in the two weeks after the fix shipped", "label": "ACTUAL",
+               "evidence": [{"source": "call-0", "url": "https://example.atlassian.net/browse/PROJ-123", "quote": "Zero export failure tickets in the two weeks since the retry fix shipped."}]},
+    "fabricated_quote": "Export failure tickets dropped by 90%."
+  }
+}

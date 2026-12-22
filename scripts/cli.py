@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +19,13 @@ from scripts.ingest.stage_mcp import stage
 from scripts.observability.spike_run import run_spike
 from scripts.observability.trace_report import last_session_id, report_session, spike_report
 from scripts.observability.trace_store import prune_trace
+from scripts.observability.verify import verify_step
+from scripts.criteria.load import Criteria, load_criteria
+from scripts.gaps.resolve import apply_gaps, select_gaps, stage_gap
+from scripts.step2.finalize import DraftError, finalize_discern
+from scripts.step2.prep import run_discern_prep
+from scripts.step3.finalize import finalize_synth
+from scripts.step3.prep import run_synth_prep
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,13 +41,35 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--error")
     st.add_argument("--tool")
     st.add_argument("--args", help="JSON object of the arguments passed to the tool")
+    st.add_argument("--gap", help="Stage for gap research on this question id (Q<n>) instead of Step 1")
 
     ing = sub.add_parser("ingest", help="Step 1: write events.jsonl, read.json and the pending cursor patch")
     ing.add_argument("--date", default=datetime.now().date().isoformat())
     ing.add_argument("--dry-run", action="store_true")
     ing.add_argument("--skip-prereqs", action="store_true")
 
-    sub.add_parser("commit-state", help="Apply the pending cursor patch")
+    sub.add_parser("criteria-check", help="Validate criteria/criteria.md")
+
+    for name, helptext in (
+        ("discern-prep", "Step 2: build the bundle to judge (or reuse / finish when nothing needs judgment)"),
+        ("discern", "Step 2: validate the draft and write <date>.discern.json"),
+        ("synth-prep", "Step 3: build the bundle to write up (or reuse)"),
+        ("synthesize", "Step 3: validate the draft, render, and stage the memory patch"),
+        ("gaps-select", "Gap research: choose today's open questions"),
+        ("resolve-gaps", "Gap research: validate findings and stage the memory patch"),
+    ):
+        p = sub.add_parser(name, help=helptext)
+        p.add_argument("--date", default=datetime.now().date().isoformat())
+        if name.endswith("-prep"):
+            p.add_argument("--redo", action="store_true", help="Ignore a matching earlier result and judge again")
+
+    vf = sub.add_parser("verify", help="Re-check a finished step's output")
+    vf.add_argument("--date", default=datetime.now().date().isoformat())
+    vf.add_argument("--step", type=int, choices=(2, 3), required=True)
+
+    sub.add_parser("eval", help="Run the deterministic Step 2/3 eval cases in evals/cases/")
+
+    sub.add_parser("commit-state", help="Apply the pending memory patch, then the cursor patch")
     sub.add_parser("last-run", help="Print the last committed run timestamp, or 'none'")
 
     tr = sub.add_parser("trace", help="Print session trace from runs.jsonl")
@@ -50,6 +80,103 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("spike-report", help="Summarize CC_HARNESS_SPIKE hook dumps")
     sub.add_parser("spike-run", help="Simulate spike hook payloads into state/raw/trace/_spike/")
     return parser
+
+
+STEP_COMMANDS = ("criteria-check", "discern-prep", "discern", "synth-prep", "synthesize",
+                 "gaps-select", "resolve-gaps", "verify", "eval")
+
+
+def _criteria_or_exit(root: Path, log: RunLog) -> Criteria | None:
+    crit, errors, warnings = load_criteria(root)
+    for w in warnings:
+        print(f"[WARN] criteria: {w}")
+    if errors:
+        for e in errors:
+            print(f"[FAIL] criteria: {e}", file=sys.stderr)
+        log.write("validation_failed", stage="criteria", error_count=len(errors), errors=_log_safe(errors))
+        return None
+    return crit
+
+
+def _log_safe(errors: list[str]) -> list[str]:
+    """The run log holds metadata only: drop quoted text and URLs from error messages."""
+    return [re.sub(r"https?://\S+|'[^']*'|\"[^\"]*\"", "…", e)[:200] for e in errors[:20]]
+
+
+def _draft_failed(log: RunLog, stage: str, exc: DraftError) -> int:
+    print(f"Draft rejected ({len(exc.errors)} problem(s)). Fix the draft and re-run:", file=sys.stderr)
+    for e in exc.errors[:40]:
+        print(f"  - {e}", file=sys.stderr)
+    log.write("validation_failed", stage=stage, error_count=len(exc.errors), errors=_log_safe(exc.errors))
+    return 2
+
+
+def dispatch_step(args: argparse.Namespace, root: Path, log: RunLog) -> int:
+    if args.cmd == "eval":
+        from scripts.observability.evals import run_evals
+
+        failures = run_evals(root)
+        log.write("eval_done", failures=len(failures))
+        return 1 if failures else 0
+    crit = _criteria_or_exit(root, log)
+    if crit is None:
+        return 1
+    if args.cmd == "criteria-check":
+        print(f"criteria/criteria.md OK: {len(crit.competencies)} competencies, sha256 {crit.sha256[:12]}")
+        return 0
+    try:
+        if args.cmd == "discern-prep":
+            status, info = run_discern_prep(root, args.date, crit, redo=args.redo)
+            log.write("discern_prep_done", status=status, **info)
+            print(f"{status.upper()} {json.dumps(info)}")
+            return 0
+        if args.cmd == "discern":
+            doc = finalize_discern(root, args.date, crit)
+            kept = [c for c in doc["clusters"] if c["decision"] == "keep"]
+            log.write("discern_done", clusters=len(doc["clusters"]), kept_clusters=len(kept),
+                      accounting=doc["accounting"], input_hash=doc["input_hash"])
+            print(f"Wrote state/deltas/{args.date}.discern.json: {len(kept)} kept of {len(doc['clusters'])} clusters, "
+                  f"accounting {doc['accounting']}")
+            return 0
+        if args.cmd == "synth-prep":
+            status, info = run_synth_prep(root, args.date, crit, redo=args.redo)
+            log.write("synth_prep_done", status=status, **info)
+            print(f"{status.upper()} {json.dumps(info)}")
+            return 0
+        if args.cmd == "synthesize":
+            doc = finalize_synth(root, args.date, crit)
+            log.write("synth_done", entries=len(doc["entries"]), cards=len(doc["cards"]),
+                      questions_added=doc["questions_added"], answers_applied=doc["answers_applied"])
+            print(f"Wrote state/deltas/{args.date}.synth.json and state/pending/memory.patch.json: "
+                  f"{len(doc['entries'])} entries, {len(doc['questions_added'])} question(s) added, "
+                  f"{len(doc['answers_applied'])} answer(s) applied")
+            return 0
+        if args.cmd == "gaps-select":
+            sel = select_gaps(root, args.date)
+            log.write("gaps_selected", questions=[q["id"] for q in sel["questions"]])
+            print(f"{len(sel['questions'])} question(s) selected: state/raw/gaps/{args.date}/selection.json")
+            return 0
+        if args.cmd == "resolve-gaps":
+            summary = apply_gaps(root, args.date, crit)
+            log.write("gaps_done", **summary)
+            print(f"Staged memory patch: {json.dumps(summary)}")
+            return 0
+        if args.cmd == "verify":
+            errors, warnings = verify_step(root, args.date, args.step, crit)
+            for w in warnings:
+                print(f"[WARN] {w}")
+            for e in errors:
+                print(f"[FAIL] {e}")
+            log.write("verify_done", step=args.step, errors=errors, warnings=warnings)
+            print("Verify OK." if not errors else f"Verify failed: {len(errors)} problem(s).")
+            return 1 if errors else 0
+    except DraftError as exc:
+        return _draft_failed(log, args.cmd, exc)
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        log.write("validation_failed", stage=args.cmd, errors=[str(exc)])
+        return 1
+    raise ValueError(f"Unknown command {args.cmd!r}")
 
 
 def dispatch(args: argparse.Namespace, root: Path, log: RunLog) -> int:
@@ -63,7 +190,10 @@ def dispatch(args: argparse.Namespace, root: Path, log: RunLog) -> int:
         )
         return code
     if args.cmd == "stage-mcp":
-        path = stage(root, args.date, args.name, args.src, args.error, args.tool, args.args)
+        if args.gap:
+            path = stage_gap(root, args.date, args.gap, args.name, args.src, args.error, args.tool, args.args)
+        else:
+            path = stage(root, args.date, args.name, args.src, args.error, args.tool, args.args)
         log.write("query_staged", **query_staged_pointer(args.name, args.tool, path))
         print(f"Staged {path}")
         return 0
@@ -79,6 +209,8 @@ def dispatch(args: argparse.Namespace, root: Path, log: RunLog) -> int:
         for src, v in read["sources"].items():
             print(f"  {src}: health={v['health']} parsed={v['parsed']} kept={v['kept']} dropped={v['dropped']}")
         return 0
+    if args.cmd in STEP_COMMANDS:
+        return dispatch_step(args, root, log)
     if args.cmd == "commit-state":
         code = apply_pending(root)
         log.write("state_committed" if code == 0 else "state_not_committed")

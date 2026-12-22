@@ -27,3 +27,8 @@ agent_chats:
 trace:
   retention_days: 30
   slack_max_chars: 2000
+
+gaps:
+  max_questions: 5          # open questions researched per /cc-resolve-gaps run
+  calls_per_question: 4     # MCP calls allowed per question
+  retry_after_days: 7       # skip a question searched more recently than this

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://career-chronicle.local/schemas/open_questions.schema.json",
+  "title": "OpenQuestions",
+  "description": "memory/open-questions.json. Gaps the steps could not fill. Answered by the user (inbox/answers/) or by /cc-resolve-gaps.",
+  "type": "object",
+  "required": ["schema_version", "next_id", "questions"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1" },
+    "next_id": { "type": "integer", "minimum": 1 },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "initiative", "type", "ask", "status", "created"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^Q[0-9]+$" },
+          "initiative": { "type": "string" },
+          "type": { "enum": ["metric", "outcome", "role", "praise", "mentee_outcome", "other"] },
+          "ask": { "type": "string" },
+          "who_to_ask": { "type": "string" },
+          "follow_up_on": { "type": "string" },
+          "status": { "enum": ["open", "partial", "resolved"] },
+          "created": { "type": "string" },
+          "resolved_on": { "type": "string" },
+          "answer": { "type": "string" },
+          "label": { "enum": ["ACTUAL", "PROJECTED", "TEAM-CONTEXT", "UNVERIFIED"] },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source", "quote"],
+              "additionalProperties": false,
+              "properties": { "source": { "type": "string" }, "url": { "type": "string" }, "quote": { "type": "string" } }
+            }
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["date", "searched", "result"],
+              "additionalProperties": false,
+              "properties": {
+                "date": { "type": "string" },
+                "searched": { "type": "array", "items": { "type": "string" } },
+                "result": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -46,7 +46,7 @@ Hooks (`.cursor/hooks.json`) capture MCP payloads to `state/raw/trace/` automati
 3. **Normalize.** `.venv/bin/python -m scripts ingest --date DATE` (also reads Cursor/Claude transcripts from
    `agent_chats` paths; no MCP step).
 4. **Verify.** `state/deltas/DATE.events.jsonl` and `DATE.read.json` exist and validate.
-5. **Report** per source health, counts, non-`ok` queries, zero `slack-mentions`, and output paths.
+5. **Report** per source health, counts, non-`ok` queries, zero `slack-mentions` or `slack-with`, and output paths.
 
 ## Failure rules
 

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://career-chronicle.local/schemas/memory_patch.schema.json",
+  "title": "MemoryPatch",
+  "description": "state/pending/memory.patch.json. Full new contents of files under worklog/ and memory/. Applied by commit-state.",
+  "type": "object",
+  "required": ["schema_version", "created_by", "date", "files"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1" },
+    "created_by": { "enum": ["synthesize", "resolve-gaps"] },
+    "date": { "type": "string" },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "content"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "pattern": "^(worklog|memory)/[A-Za-z0-9_./-]+$" },
+          "content": { "type": "string" }
+        }
+      }
+    }
+  }
+}
