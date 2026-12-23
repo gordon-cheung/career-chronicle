@@ -1,7 +1,8 @@
 """Step 2 preparation: build the bundle the model judges. See docs/process.md section 5.
 
 Inputs : state/deltas/<date>.events.jsonl, inbox/daily/<date>.md (already an event), inbox/answers/<date>.md,
-         inbox/review/<date>.md, criteria/criteria.md, memory/initiatives/*.md, memory/open-questions.json.
+         inbox/review/<date>.md, state/deltas/<date>.gaps.json, criteria/criteria.md, memory/initiatives/*.md,
+         memory/open-questions.json.
 Outputs: state/raw/step2/<date>/bundle.json, or a finalized state/deltas/<date>.discern.json when nothing needs
          judgment, or nothing when the existing discern.json already matches the inputs (reuse).
 """
@@ -18,8 +19,8 @@ from scripts.common.paths import state_dir
 from scripts.criteria.load import ROLE_IDS, STEP2_SECTIONS, Criteria
 from scripts.ingest.writers import write_json
 from scripts.memory.store import (
-    answers_path, load_answers, load_cards, load_questions, load_review_notes, open_questions, questions_path,
-    review_notes_path,
+    answers_path, finding_text, load_answers, load_cards, load_gap_delta, load_questions, load_review_notes,
+    open_questions, questions_path, review_notes_path,
 )
 from scripts.step2.refs import alias_matches, cluster_events, cluster_id, extract_refs
 
@@ -60,11 +61,29 @@ def memory_fingerprint(root: Path) -> str:
 
 
 def hash_inbox(h: Any, root: Path, date_str: str) -> None:
-    """Add the day's answers and review notes to an input hash, so either one forces a new decision."""
+    """Add the day's answers, review notes and research findings to an input hash, so any of them forces a new
+    decision. A search that found nothing leaves the hash alone, so the earlier decision is reused."""
     for p in (answers_path(root, date_str), review_notes_path(root, date_str)):
         if p.exists():
             h.update(p.relative_to(root).as_posix().encode())
             h.update(p.read_bytes())
+    if found := gap_findings(root, date_str):
+        h.update(json.dumps(found, sort_keys=True).encode())
+
+
+def gap_findings(root: Path, date_str: str) -> list[dict[str, Any]]:
+    """The day's verified research findings as the steps see them. Only `untrusted_text` may be quoted."""
+    return [
+        {"id": f["id"], "cluster_id": r["cluster_id"], "events": r["events"], "fills": f["fills"], "label": f["label"],
+         "answer": f["answer"], "untrusted_text": finding_text(f)}
+        for r in (load_gap_delta(root, date_str) or {"clusters": []})["clusters"] for f in r["findings"]
+    ]
+
+
+def revises_day(root: Path, date_str: str) -> bool:
+    """Review notes, research findings or cluster answers revise an earlier judgment of the day, so the steps see it."""
+    return (review_notes_path(root, date_str).exists() or bool(gap_findings(root, date_str))
+            or any(k.startswith("c-") for k in load_answers(root, date_str)))
 
 
 def step2_input_hash(root: Path, date_str: str, crit: Criteria) -> str:
@@ -129,6 +148,7 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, events: list[dict[st
     notes = load_review_notes(root, date_str)
     final = discern_path(root, date_str)
     previous = json.loads(final.read_text(encoding="utf-8"))["clusters"] if final.exists() else None
+    findings = gap_findings(root, date_str)
     return {
         "date": date_str,
         "input_hash": input_hash,
@@ -176,7 +196,9 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, events: list[dict[st
         ],
         "candidate_clusters": clusters,
         "rule_discards": rule_discards,
-        **({"review_notes": {"text": notes, "previous": previous}} if notes is not None else {}),
+        **({"gap_findings": findings} if findings else {}),
+        **({"review_notes": notes} if notes is not None else {}),
+        **({"previous": previous} if previous is not None and revises_day(root, date_str) else {}),
     }
 
 

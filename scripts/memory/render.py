@@ -106,7 +106,9 @@ def _entry_lines(day: str, e: dict[str, Any], c: dict[str, Any], links: dict[str
         out.append(f"- > “{q['quote']}” ({q['event_id']})")
     for f in c.get("feedback", []):
         out.append(f"- **Feedback** from {f['from']} ({f['kind']}): “{f['words']}”")
-    evidence = [f"[{links[x]['source']}]({links[x]['url']})" for x in e["cites"] if x in links]
+    urls = list(dict.fromkeys(links[x]["url"] for x in e["cites"] if x in links))
+    source = {links[x]["url"]: links[x]["source"] for x in reversed(e["cites"]) if x in links}
+    evidence = [f"[{source[u]}]({u})" for u in urls]
     return out + ([f"- **Evidence:** {', '.join(evidence)}"] if evidence else []) + [""]
 
 
@@ -182,13 +184,59 @@ def render_log(crit: Criteria, cards: dict[str, Card], qdoc: dict[str, Any],
     return redact_text("\n".join(out))
 
 
+FOUND = {"not_found": "nothing found", "partial": "partial evidence", "resolved": "evidence found"}
+
+
+def _searched(attempts: list[dict[str, Any]], day: str | None = None) -> list[str]:
+    return sorted({s for a in attempts if day is None or a["date"] == day for s in a["searched"]})
+
+
+def _needs_input(thin: list[dict[str, Any]], gdoc: dict[str, Any]) -> list[str]:
+    records = {r["cluster_id"]: r for r in gdoc["clusters"]}
+    out = ["## Needs your input", "",
+           "_Answer on its own line as `c-xxxxxxxx: answer`. Anything else you write is a change to the draft._", ""]
+    for t in thin:
+        out.append(f"- **{t['initiative_name']} (`{t['cluster_id']}`)** missing "
+                   f"{', '.join(f'`{f}`' for f in t['missing'])}.")
+        if r := records.get(t["cluster_id"]):
+            names = ", ".join(f"`{s}`" for s in _searched(r["attempts"])) or "nothing"
+            out.append(f"  Already searched: {names} ({FOUND[r['status']]}).")
+        elif not t["mcp_eligible"]:
+            out.append("  No remote refs to search automatically.")
+        out.append(f"  Question: {t['ask']}")
+    return out + [""]
+
+
+def _framing(e: dict[str, Any], c: dict[str, Any], findings: dict[str, dict[str, Any]]) -> str:
+    """How an entry's framing was reached when it was not stated outright. Kept out of the entry block, which must
+    match worklog/log.md."""
+    comps = ", ".join(f"`{x['id']}`" for x in c.get("competencies", []))
+    parts = [f"`{f}` inferred ({comps if f == 'competencies' else f'`{c.get(f)}`'})" for f in c.get("inferred") or []]
+    researched = sorted({ev["source"] for x in e["cites"] if x in findings for ev in findings[x]["evidence"]})
+    from_ = f" (from {', '.join(f'`{s}`' for s in researched)})" if researched else ""
+    answers = ", ".join(f"`{x}`" for x in e["cites"] if x.startswith("answer:"))
+    for field, basis in (("result", e.get("result_basis")), ("how", e.get("how_basis"))):
+        if basis == "qualitative":
+            parts.append(f"`{field}` is qualitative{from_}")
+        elif basis == "projected":
+            parts.append(f"`{field}` is a target, not a measured result{from_}")
+        elif basis == "inferred":
+            parts.append(f"`{field}` inferred{from_}")
+        elif basis == "user_answer":
+            parts.append(f"`{field}` from {answers}")
+    return "; ".join(parts)
+
+
 def render_review(crit: Criteria, cards: dict[str, Card], qdoc: dict[str, Any], discerns: dict[str, dict[str, Any]],
                   synths: dict[str, dict[str, Any]], day: str, events: dict[str, dict[str, Any]],
-                  files: dict[str, str], root: Path) -> str:
+                  files: dict[str, str], root: Path, *, thin: list[dict[str, Any]] | None = None,
+                  gdoc: dict[str, Any] | None = None, ask: bool = False) -> str:
     """A review body: what approving the staged day adds, cut from the same blocks as worklog/log.md.
 
-    `cards`, `qdoc` and `synths` are as staged; `root` holds the files as they are before approval.
+    `cards`, `qdoc` and `synths` are as staged; `root` holds the files as they are before approval. `thin` clusters
+    are asked about under "Needs your input" when `ask`; `gdoc` is the day's research (state/deltas/<date>.gaps.json).
     """
+    thin, gdoc = thin or [], gdoc or {"clusters": []}
     synth, discern = synths[day], discerns[day]
     exists = lambda rel: (root / rel).exists()  # noqa: E731
     by_id = {q["id"]: q for q in qdoc["questions"]}
@@ -215,15 +263,26 @@ def render_review(crit: Criteria, cards: dict[str, Card], qdoc: dict[str, Any], 
             f"answers applied {', '.join(q['id'] for q in answered) or 'none'}; "
             f"new cards {', '.join(new_cards) or 'none'}.",
             f"**Files:** {', '.join(p + ('' if exists(p) else ' (new)') for p in sorted(files))}", ""]
+    if ask and thin:
+        out += _needs_input(thin, gdoc)
     notes = {c["initiative"]: c for c in synth["cards"]}
+    clusters = {c["id"]: c for c in discern["clusters"]}
+    findings = {f["id"]: f for r in gdoc["clusters"] for f in r["findings"]}
+    framing: dict[str, list[str]] = {}
+    for e in synth["entries"]:
+        if (c := clusters.get(e["cluster"])) and (note := _framing(e, c, findings)):
+            framing.setdefault(initiative_id(c["initiative"]), []).append(f"- `{c['id']}`: {note}.")
     for iid, head, rows in sections:
         new = iid != UNCATEGORIZED and not exists(f"memory/initiatives/{iid}.md")
         out += [f"## {head}{' (new)' if new else ''}", ""]
-        out += _block("New questions", [_asked_line(q) + " _(answer after approval)_"
-                                        for q in added if q["initiative"] == iid])
+        out += _block("New questions", [
+            _asked_line(q) + (f" _(searched: {', '.join(s)}; answer after approval)_"
+                              if (s := _searched(q.get("attempts", []), day)) else " _(answer after approval)_")
+            for q in added if q["initiative"] == iid])
         out += _block("Answered today", [_answered_line(q) for q in answered if q["initiative"] == iid])
         for lines in rows:
             out += lines
+        out += _block("Framing notes", framing.get(iid, []))
         note, before = notes.get(iid, {}), cards_before.get(iid)
         what = (note.get("what_it_is") or "").strip()
         had_what = before is not None and before.section_lines("What it is and why it exists")

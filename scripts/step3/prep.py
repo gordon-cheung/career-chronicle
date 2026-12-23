@@ -1,7 +1,7 @@
 """Step 3 preparation: bundle the kept clusters for the model to write up. See docs/process.md section 6.
 
 Inputs : state/deltas/<date>.discern.json, state/deltas/<date>.events.jsonl, criteria, cards, open questions, answers,
-         review notes.
+         review notes, research findings (state/deltas/<date>.gaps.json).
 Outputs: state/raw/step3/<date>/bundle.json, or nothing when the day's synth delta (staged in the pending memory patch,
          or approved on disk) matches the inputs (reuse).
 """
@@ -20,7 +20,9 @@ from scripts.memory.patch import patch_path, staged_text
 from scripts.memory.store import (
     initiative_id, load_answers, load_cards, load_questions, load_review_notes, open_questions,
 )
-from scripts.step2.prep import AGENT_SOURCES, discern_path, hash_inbox, load_events, memory_fingerprint
+from scripts.step2.prep import (
+    AGENT_SOURCES, discern_path, gap_findings, hash_inbox, load_events, memory_fingerprint, revises_day,
+)
 
 TEXT_CHARS = 1500
 AGENT_TEXT_CHARS = 2500
@@ -68,7 +70,8 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, input_hash: str) -> 
     comp_ids = sorted({x["id"] for c in kept for x in c.get("competencies", [])})
     qdoc = load_questions(root)
     notes = load_review_notes(root, date_str)
-    earlier = load_synth(root, date_str) if notes is not None else None
+    earlier = load_synth(root, date_str) if revises_day(root, date_str) else None
+    findings = gap_findings(root, date_str)
 
     def text(e: dict[str, Any]) -> str:
         limit = AGENT_TEXT_CHARS if e["source"] in AGENT_SOURCES else TEXT_CHARS
@@ -111,10 +114,9 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, input_hash: str) -> 
         ],
         "open_questions": [q for q in open_questions(qdoc) if q["initiative"] in touched],
         "answers": [{"id": f"answer:{qid}", "untrusted_text": t} for qid, t in load_answers(root, date_str).items()],
-        **({"review_notes": {
-            "text": notes,
-            "previous": {"entries": earlier["entries"], "cards": earlier["cards"]} if earlier else None,
-        }} if notes is not None else {}),
+        **({"gap_findings": findings} if findings else {}),
+        **({"review_notes": notes} if notes is not None else {}),
+        **({"previous": {"entries": earlier["entries"], "cards": earlier["cards"]}} if earlier else {}),
     }
 
 

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://career-chronicle.local/schemas/gap_findings.schema.json",
+  "title": "GapFindings",
+  "description": "state/deltas/<date>.gaps.json. What impact fill searched for a staged day's thin clusters and what it verified. Written only by resolve-gaps --scope pending. A finding is citable as its id, and only its evidence quotes and URLs may be quoted.",
+  "type": "object",
+  "required": ["schema_version", "date", "clusters"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1" },
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "clusters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["cluster_id", "events", "status", "attempts", "findings"],
+        "additionalProperties": false,
+        "properties": {
+          "cluster_id": { "type": "string", "pattern": "^c-[0-9a-f]{8}$" },
+          "events": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "status": { "enum": ["resolved", "partial", "not_found"] },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["date", "searched", "result"],
+              "additionalProperties": false,
+              "properties": {
+                "date": { "type": "string" },
+                "searched": { "type": "array", "items": { "type": "string" } },
+                "result": { "enum": ["resolved", "partial", "not_found"] }
+              }
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "fills", "answer", "label", "evidence"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string", "pattern": "^gap:c-[0-9a-f]{8}:[0-9]+$" },
+                "fills": { "type": "array", "items": { "enum": ["result", "how", "impact_kind", "radius"] }, "minItems": 1, "uniqueItems": true },
+                "answer": { "type": "string", "minLength": 1 },
+                "label": { "enum": ["ACTUAL", "PROJECTED", "TEAM-CONTEXT"] },
+                "evidence": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["source", "url", "quote"],
+                    "additionalProperties": false,
+                    "properties": { "source": { "type": "string" }, "url": { "type": "string" }, "quote": { "type": "string", "minLength": 1 } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

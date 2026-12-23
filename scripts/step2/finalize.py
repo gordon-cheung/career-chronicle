@@ -14,7 +14,7 @@ from scripts.common.guards import check_quote, check_supported
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
 from scripts.ingest.writers import write_json
-from scripts.memory.store import UNCATEGORIZED, load_answers, load_cards
+from scripts.memory.store import UNCATEGORIZED, day_sources, load_cards
 from scripts.step2.prep import discern_path, load_events, step2_dir
 from scripts.step2.refs import cluster_id
 
@@ -26,12 +26,6 @@ class DraftError(Exception):
     def __init__(self, errors: list[str]):
         super().__init__(f"{len(errors)} validation error(s)")
         self.errors = errors
-
-
-def _source_texts(events: list[dict[str, Any]], answers: dict[str, str]) -> dict[str, str]:
-    texts = {e["id"]: f"{e.get('title', '')}\n{e.get('text', '')}" for e in events}
-    texts.update({f"answer:{qid}": text for qid, text in answers.items()})
-    return texts
 
 
 def check_draft(draft: dict[str, Any], bundle: dict[str, Any], events: list[dict[str, Any]],
@@ -62,16 +56,16 @@ def check_draft(draft: dict[str, Any], bundle: dict[str, Any], events: list[dict
     radius_ids = set(crit.radius_ids)
     competency_ids = {c["id"] for c in crit.competency_index()}
     goal_ids = set(crit.goal_ids)
-    answers = load_answers(root, date_str)
-    texts = _source_texts(events, answers)
+    extra = day_sources(root, date_str)
+    texts = {e["id"]: f"{e.get('title', '')}\n{e.get('text', '')}" for e in events}
+    texts.update({k: s.text for k, s in extra.items()})
     named_new = {c["initiative"] for c in clusters if str(c.get("initiative", "")).startswith("new:") and c.get("initiative_name")}
 
     for i, c in enumerate(clusters):
         label = f"clusters[{i}] ({c.get('label', '?')})"
-        members = set(c.get("events") or [])
-        citable = members | {f"answer:{q}" for q in answers}
         if c.get("decision") != "keep":
             continue
+        citable = set(c.get("events") or []) | {k for k, s in extra.items() if s.citable_by(c)}
         ini = c.get("initiative", "")
         if ini.startswith("new:"):
             if ini not in named_new:
@@ -99,8 +93,8 @@ def check_draft(draft: dict[str, Any], bundle: dict[str, Any], events: list[dict
         for j, fb in enumerate(c.get("feedback") or []):
             eid = fb.get("event_id", "")
             ev = by_id.get(eid)
-            if eid not in citable:
-                errors.append(f"{label} feedback[{j}]: cites {eid!r}, which is not in this cluster")
+            if eid not in citable or eid.startswith("gap:"):
+                errors.append(f"{label} feedback[{j}]: cites {eid!r}, which is not an event or answer of this cluster")
                 continue
             if ev is not None and ev.get("direction") != "inbound" and ev["source"] not in FEEDBACK_SOURCES:
                 errors.append(f"{label} feedback[{j}]: feedback must come from someone else (an inbound message, meeting or note)")

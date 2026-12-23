@@ -24,9 +24,11 @@ from scripts.memory.render import (
     ROLE_LABELS, entry_blocks, first_line, load_deltas, render_brag, render_context, render_log, render_review,
 )
 from scripts.memory.store import (
-    UNCATEGORIZED, Card, add_question, answered_impact_lines, dump_questions, initiative_id, load_answers, load_cards,
-    load_questions, new_card, render_card, review_notes_path,
+    UNCATEGORIZED, Card, Source, add_question, answered_impact_lines, day_sources, dump_questions, initiative_id,
+    load_answers, load_cards, load_gap_delta, load_questions, new_card, render_card, review_notes_path,
 )
+from scripts.gaps.resolve import gaps_config
+from scripts.gaps.thin import find_thin_clusters
 from scripts.step2.finalize import DraftError
 from scripts.step2.refs import JIRA_KEY
 from scripts.step3.prep import load_discern, step3_dir, synth_path
@@ -36,12 +38,12 @@ MAX_ALIASES = 40
 
 
 def check_draft(draft: dict[str, Any], discern: dict[str, Any], events: dict[str, dict[str, Any]],
-                answers: dict[str, str]) -> list[str]:
+                extra: dict[str, Source]) -> list[str]:
     errors: list[str] = []
     kept = {c["id"]: c for c in discern["clusters"] if c["decision"] == "keep"}
     texts = {eid: f"{e.get('title', '')}\n{e.get('text', '')}\n{e.get('url', '')}" for eid, e in events.items()}
-    texts.update({f"answer:{q}": t for q, t in answers.items()})
-    answer_ids = {f"answer:{q}" for q in answers}
+    texts.update({k: s.text for k, s in extra.items()})
+    citable = {cid: set(c["events"]) | {k for k, s in extra.items() if s.citable_by(c)} for cid, c in kept.items()}
 
     seen = [e.get("cluster") for e in draft.get("entries", [])]
     for cid in kept:
@@ -53,7 +55,7 @@ def check_draft(draft: dict[str, Any], discern: dict[str, Any], events: dict[str
         if c is None:
             errors.append(f"{label}: cluster {e.get('cluster')!r} is not a kept cluster")
             continue
-        allowed = set(c["events"]) | answer_ids
+        allowed = citable[c["id"]]
         errors += check_citations(label, e.get("cites", []), allowed)
         sources = [texts[x] for x in e.get("cites", []) if x in texts]
         for j, q in enumerate(e.get("quotes") or []):
@@ -76,7 +78,7 @@ def check_draft(draft: dict[str, Any], discern: dict[str, Any], events: dict[str
 
     by_initiative: dict[str, set[str]] = {}
     for c in kept.values():
-        by_initiative.setdefault(initiative_id(c["initiative"]), set()).update(c["events"])
+        by_initiative.setdefault(initiative_id(c["initiative"]), set()).update(citable[c["id"]])
     for i, card in enumerate(draft.get("cards", [])):
         label = f"cards[{i}] ({card.get('initiative', '?')})"
         if card.get("initiative") == UNCATEGORIZED:
@@ -86,7 +88,7 @@ def check_draft(draft: dict[str, Any], discern: dict[str, Any], events: dict[str
         if allowed is None:
             errors.append(f"{label}: no kept cluster today belongs to this initiative")
             continue
-        errors += check_citations(label, card.get("cites", []), allowed | answer_ids)
+        errors += check_citations(label, card.get("cites", []), allowed)
         sources = [texts[x] for x in card.get("cites", []) if x in texts]
         for prose in [card.get("what_it_is") or ""] + card.get("impact", []) + card.get("my_part", []):
             errors += check_embedded_quotes(label, prose, sources)
@@ -211,14 +213,6 @@ def finalize_synth(root: Path, date_str: str, crit: Criteria) -> tuple[dict[str,
     qdoc = load_questions(root)
 
     applied = apply_answers(qdoc, answers, date_str)
-    added: list[str] = []
-    for c in (c for c in discern["clusters"] if c["decision"] == "keep"):
-        for g in c.get("gaps", []):
-            added.append(add_question(qdoc, initiative=initiative_id(c["initiative"]), qtype=g["type"], ask=g["ask"],
-                                      date_str=date_str, who_to_ask=g.get("who_to_ask"), follow_up_on=g.get("follow_up_on")))
-    for q in draft.get("open_questions", []):
-        added.append(add_question(qdoc, initiative=q["initiative"], qtype=q["type"], ask=q["ask"], date_str=date_str,
-                                  who_to_ask=q.get("who_to_ask"), follow_up_on=q.get("follow_up_on")))
     synth = {
         "schema_version": "1",
         "date": date_str,
@@ -226,18 +220,27 @@ def finalize_synth(root: Path, date_str: str, crit: Criteria) -> tuple[dict[str,
         "entries": draft.get("entries", []),
         "cards": draft.get("cards", []),
         "open_questions": draft.get("open_questions", []),
-        "questions_added": sorted(set(added), key=lambda x: int(x[1:])),
-        "answers_applied": applied,
     }
     errors = validate_doc("synth.schema.json", synth)
     if not errors:
-        errors = check_draft(draft, discern, events, answers)
+        errors = check_draft(draft, discern, events, day_sources(root, date_str))
     if errors:
         raise DraftError(errors)
-    synth["event_links"] = {x: {"source": events[x]["source"], "url": events[x]["url"]}
-                            for e in synth["entries"] for x in e["cites"] if events.get(x, {}).get("url")}
-
     cards = load_cards(root)
+    gdoc = load_gap_delta(root, date_str) or {"clusters": []}
+    thin = find_thin_clusters(discern, synth, events, cards, date_str)
+    added = stage_questions(qdoc, discern, draft, thin, gdoc, date_str)
+    synth["questions_added"] = sorted(set(added), key=lambda x: int(x[1:]))
+    synth["answers_applied"] = applied
+    findings = {f["id"]: f for r in gdoc["clusters"] for f in r["findings"]}
+    links = {x: {"source": events[x]["source"], "url": events[x]["url"]}
+             for e in synth["entries"] for x in e["cites"] if events.get(x, {}).get("url")}
+    for x in {x for e in synth["entries"] for x in e["cites"] if x in findings}:
+        ev = next((ev for ev in findings[x]["evidence"] if ev.get("url")), None)
+        if ev:
+            links[x] = {"source": ev["source"], "url": ev["url"]}
+    synth["event_links"] = dict(sorted(links.items()))
+
     touched = update_cards(cards, date_str, discern, draft, events, qdoc)
     all_cards = {**cards, **touched}
     files = {f"memory/initiatives/{cid}.md": redact_text(render_card(card)) for cid, card in touched.items()}
@@ -249,24 +252,55 @@ def finalize_synth(root: Path, date_str: str, crit: Criteria) -> tuple[dict[str,
     files["worklog/brag.md"] = render_brag(crit, all_cards, qdoc, discerns, synths)
     synth_rel = synth_path(root, date_str).relative_to(root).as_posix()
     files[synth_rel] = json.dumps(synth, indent=2, ensure_ascii=False) + "\n"
-    body = render_review(crit, all_cards, qdoc, discerns, synths, date_str, events, files, root)
+    notes = review_notes_path(root, date_str).exists()
+    cluster_answers = any(k.startswith("c-") for k in answers)
+    asked = int(notes or cluster_answers)
+    body = render_review(crit, all_cards, qdoc, discerns, synths, date_str, events, files, root, thin=thin,
+                         gdoc=gdoc, ask=asked < gaps_config(root)["daily_max_user_asks"])
     needed = any(not (root / rel).exists() or (root / rel).read_text(encoding="utf-8") != files[rel]
                  for rel in ("worklog/log.md", "worklog/brag.md"))
-    rel, rnd = allocate_review(root, "synthesize", date_str, body, trigger=review_trigger(root, date_str, answers),
-                               input_hash=bundle["input_hash"])
+    log = root / "worklog" / "log.md"
+    if log.exists() and entry_blocks(log.read_text(encoding="utf-8"), date_str):
+        trigger = "rerun"
+    elif notes or cluster_answers:
+        trigger = "+".join(t for t, on in (("answer", cluster_answers), ("revise", notes)) if on)
+    else:
+        trigger = "impact-fill" if gdoc["clusters"] else "initial"
+    rel, rnd = allocate_review(root, "synthesize", date_str, body, trigger=trigger, input_hash=bundle["input_hash"])
     synth["review_path"] = rel
     files[synth_rel] = json.dumps(synth, indent=2, ensure_ascii=False) + "\n"
     write_patch(root, "synthesize", date_str, files, review_path=rel, review_round=rnd, review_needed=needed)
     return synth, needed
 
 
-def review_trigger(root: Path, date_str: str, answers: dict[str, str]) -> str:
-    """Why this round was staged, derived from files so the review header stays deterministic."""
-    log = root / "worklog" / "log.md"
-    if log.exists() and entry_blocks(log.read_text(encoding="utf-8"), date_str):
-        return "rerun"
-    notes = review_notes_path(root, date_str).exists()
-    cluster_answers = any(k.startswith("c-") for k in answers)
-    if notes:
-        return "answer+revise" if cluster_answers else "revise"
-    return "answer" if cluster_answers else "initial"
+def stage_questions(qdoc: dict[str, Any], discern: dict[str, Any], draft: dict[str, Any], thin: list[dict[str, Any]],
+                    gdoc: dict[str, Any], date_str: str) -> list[str]:
+    """Add the day's questions: Step 2 gaps, the draft's questions, and one for each thin cluster nothing else asks
+    about. A question from a researched cluster carries what that research searched. Returns the ids."""
+    attempts = {r["cluster_id"]: r["attempts"] for r in gdoc["clusters"]}
+    thin_by_id = {t["cluster_id"]: t for t in thin}
+    drafted = {q["initiative"] for q in draft.get("open_questions", [])}
+    by_id = {q["id"]: q for q in qdoc["questions"]}
+    added: list[str] = []
+
+    def add(initiative: str, cluster_id: str | None, **kw: Any) -> None:
+        qid = add_question(qdoc, initiative=initiative, date_str=date_str, **kw)
+        q = by_id.setdefault(qid, qdoc["questions"][-1])
+        for a in attempts.get(cluster_id, []):
+            if a not in q.setdefault("attempts", []):
+                q["attempts"].append(a)
+        added.append(qid)
+
+    kept = [c for c in discern["clusters"] if c["decision"] == "keep"]
+    for c in kept:
+        for g in c.get("gaps", []):
+            add(initiative_id(c["initiative"]), c["id"], qtype=g["type"], ask=g["ask"], who_to_ask=g.get("who_to_ask"),
+                follow_up_on=g.get("follow_up_on"))
+    for q in draft.get("open_questions", []):
+        add(q["initiative"], None, qtype=q["type"], ask=q["ask"], who_to_ask=q.get("who_to_ask"),
+            follow_up_on=q.get("follow_up_on"))
+    for c in kept:
+        t = thin_by_id.get(c["id"])
+        if t and not c.get("gaps") and t["initiative"] not in drafted:
+            add(t["initiative"], c["id"], qtype="outcome" if "result" in t["missing"] else "other", ask=t["ask"])
+    return added

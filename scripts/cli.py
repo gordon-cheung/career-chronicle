@@ -21,8 +21,10 @@ from scripts.observability.trace_report import last_session_id, report_session, 
 from scripts.observability.trace_store import prune_trace
 from scripts.observability.verify import verify_step
 from scripts.criteria.load import Criteria, load_criteria
-from scripts.gaps.resolve import apply_gaps, select_gaps, stage_gap
+from scripts.gaps.resolve import SCOPES, apply_gaps, select_gaps, stage_gap
+from scripts.gaps.thin import staged_thin
 from scripts.memory.patch import load_patch
+from scripts.memory.store import record_reply
 from scripts.step2.finalize import DraftError, finalize_discern
 from scripts.step2.prep import run_discern_prep
 from scripts.step3.finalize import finalize_synth
@@ -42,7 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--error")
     st.add_argument("--tool")
     st.add_argument("--args", help="JSON object of the arguments passed to the tool")
-    st.add_argument("--gap", help="Stage for gap research on this question id (Q<n>) instead of Step 1")
+    st.add_argument("--gap", help="Stage for gap research on this item (Q<n>, or c-<hex> with --scope pending)")
+    st.add_argument("--scope", choices=SCOPES, default="committed")
 
     ing = sub.add_parser("ingest", help="Step 1: write events.jsonl, read.json and the pending cursor patch")
     ing.add_argument("--date", default=datetime.now().date().isoformat())
@@ -56,19 +59,25 @@ def build_parser() -> argparse.ArgumentParser:
         ("discern", "Step 2: validate the draft and write <date>.discern.json"),
         ("synth-prep", "Step 3: build the bundle to write up (or reuse)"),
         ("synthesize", "Step 3: validate the draft, render, and stage the memory patch"),
-        ("gaps-select", "Gap research: choose today's open questions"),
-        ("resolve-gaps", "Gap research: validate findings and stage the memory patch"),
+        ("gaps-select", "Gap research: choose open questions (committed) or the staged day's thin clusters (pending)"),
+        ("resolve-gaps", "Gap research: validate findings; stage a memory patch (committed) or gaps.json (pending)"),
     ):
         p = sub.add_parser(name, help=helptext)
         p.add_argument("--date", default=datetime.now().date().isoformat())
         if name.endswith("-prep"):
             p.add_argument("--redo", action="store_true", help="Ignore a matching earlier result and judge again")
+        if name.endswith("-gaps") or name == "gaps-select":
+            p.add_argument("--scope", choices=SCOPES, default="committed")
+
+    rr = sub.add_parser("record-reply", help="File a review reply from stdin: Q<n>:/c-<hex>: answers, the rest direction")
+    rr.add_argument("--date", required=True)
 
     vf = sub.add_parser("verify", help="Re-check a finished step's output")
     vf.add_argument("--date", default=datetime.now().date().isoformat())
     vf.add_argument("--step", type=int, choices=(2, 3), required=True)
 
-    sub.add_parser("eval", help="Run the deterministic Step 2/3 eval cases in evals/cases/")
+    ev = sub.add_parser("eval", help="Run the deterministic Step 2/3 eval cases in evals/cases/")
+    ev.add_argument("--keep", type=Path, help="Copy each case's sandbox here (reviews included) for inspection")
 
     sub.add_parser("commit-state", help="Apply the pending memory patch, then the cursor patch")
     sub.add_parser("discard-pending", help="Reject the staged run: delete the pending patches (reviews stay)")
@@ -123,7 +132,7 @@ def dispatch_step(args: argparse.Namespace, root: Path, log: RunLog) -> int:
     if args.cmd == "eval":
         from scripts.observability.evals import run_evals
 
-        failures = run_evals(root)
+        failures = run_evals(root, keep=args.keep)
         log.write("eval_done", failures=len(failures))
         return 1 if failures else 0
     crit = _criteria_or_exit(root, log)
@@ -161,17 +170,26 @@ def dispatch_step(args: argparse.Namespace, root: Path, log: RunLog) -> int:
                   f"{len(doc['answers_applied'])} answer(s) applied")
             print(f"Questions added: {', '.join(doc['questions_added']) or 'none'}. "
                   f"Answers applied: {', '.join(doc['answers_applied']) or 'none'}.")
+            thin = [t["cluster_id"] for t in staged_thin(root, args.date)]
+            print(f"Thin clusters: {len(thin)}" + (f" ({', '.join(thin)})" if thin else ""))
             print(f"Review: {doc['review_path']}")
             print(f"review: {'needed' if needed else 'none'}")
             return 0
         if args.cmd == "gaps-select":
-            sel = select_gaps(root, args.date)
-            log.write("gaps_selected", questions=[q["id"] for q in sel["questions"]])
-            print(f"{len(sel['questions'])} question(s) selected: state/raw/gaps/{args.date}/selection.json")
+            sel = select_gaps(root, args.date, args.scope)
+            log.write("gaps_selected", scope=args.scope, items=[i["id"] for i in sel["items"]])
+            print(f"{len(sel['items'])} {'thin cluster' if args.scope == 'pending' else 'question'}(s) selected: "
+                  f"state/raw/gaps/{args.date}/{args.scope}/selection.json")
             return 0
         if args.cmd == "resolve-gaps":
-            summary = apply_gaps(root, args.date, crit)
-            log.write("gaps_done", **summary)
+            summary = apply_gaps(root, args.date, crit, args.scope)
+            log.write("gaps_done", scope=args.scope, **summary)
+            if args.scope == "pending":
+                print(f"Wrote state/deltas/{args.date}.gaps.json: {json.dumps(summary)}")
+                print(f"re_synth: {str(summary['re_synth']).lower()}")
+                if "review_path" in summary:
+                    print(f"Review: {summary['review_path']}")
+                return 0
             print(f"Staged memory patch: {json.dumps(summary)}")
             print(f"Review: {summary['review_path']}")
             return 0
@@ -205,7 +223,8 @@ def dispatch(args: argparse.Namespace, root: Path, log: RunLog) -> int:
         return code
     if args.cmd == "stage-mcp":
         if args.gap:
-            path = stage_gap(root, args.date, args.gap, args.name, args.src, args.error, args.tool, args.args)
+            path = stage_gap(root, args.date, args.gap, args.name, args.src, args.error, args.tool, args.args,
+                             args.scope)
         else:
             path = stage(root, args.date, args.name, args.src, args.error, args.tool, args.args)
         log.write("query_staged", **query_staged_pointer(args.name, args.tool, path))
@@ -237,6 +256,16 @@ def dispatch(args: argparse.Namespace, root: Path, log: RunLog) -> int:
         print(f"Discarded: {', '.join(removed)}" if removed else "Nothing pending.")
         if review:
             print(f"Kept {review['review_path']}")
+        return 0
+    if args.cmd == "record-reply":
+        patch = load_patch(root)
+        if not patch or (patch["created_by"], patch["date"]) != ("synthesize", args.date):
+            print(f"No staged day {args.date} to reply to.", file=sys.stderr)
+            return 1
+        n_answers, n_notes = record_reply(root, args.date, sys.stdin.read())
+        log.write("reply_recorded", answers=n_answers, notes=n_notes, **_review_pointer(root))
+        print(f"Recorded {n_answers} answer(s) in inbox/answers/{args.date}.md and {n_notes} change request(s) in "
+              f"inbox/review/{args.date}.md")
         return 0
     if args.cmd == "pending-review":
         patch = load_patch(root)

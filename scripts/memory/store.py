@@ -1,4 +1,5 @@
-"""Long-lived memory shared by Steps 2 and 3 and gap research: initiative cards, open questions, user answers.
+"""Long-lived memory shared by Steps 2 and 3 and gap research: initiative cards, open questions, user answers,
+and the day's research findings.
 
 Nothing here writes to memory/ directly. Changes go out as full file contents in a memory patch (see patch.py).
 """
@@ -13,7 +14,9 @@ from typing import Any
 
 import yaml
 
+from scripts.common.paths import state_dir
 from scripts.common.validate import validate_doc
+from scripts.ingest.writers import atomic_write_text
 
 CARD_SECTIONS = ("What it is and why it exists", "Impact", "My part", "Evidence log", "Open gaps")
 EMPTY_MARK = "_none found yet_"
@@ -192,7 +195,8 @@ def answered_impact_lines(doc: dict[str, Any], initiative: str, date_str: str) -
 
 # ---------------------------------------------------------------- answers
 
-_ANSWER = re.compile(r"^\s*(Q\d+)\s*:\s*(.*)$")
+# `Q12:` answers a committed open question; `c-1a2b3c4d:` answers a thin cluster of a day still under review.
+_ANSWER = re.compile(r"^\s*(Q\d+|c-[0-9a-f]{8})\s*:\s*(.*)$")
 
 
 def load_answers(root: Path, date_str: str) -> dict[str, str]:
@@ -210,3 +214,58 @@ def load_answers(root: Path, date_str: str) -> dict[str, str]:
         elif current and line.strip():
             answers[current].append(line.strip())
     return {k: " ".join(v).strip() for k, v in answers.items() if " ".join(v).strip()}
+
+
+def record_reply(root: Path, date_str: str, text: str) -> tuple[int, int]:
+    """File a review reply verbatim, by paragraph: one whose first line is `Q<n>:` or `c-<hex>:` is an answer
+    (evidence, inbox/answers/), any other is a change request (direction, inbox/review/). Returns both counts."""
+    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    answers = [p for p in paras if _ANSWER.match(p.splitlines()[0])]
+    notes = [p for p in paras if not _ANSWER.match(p.splitlines()[0])]
+    for path, items in ((answers_path(root, date_str), answers), (review_notes_path(root, date_str), notes)):
+        if items:
+            old = path.read_text(encoding="utf-8").rstrip("\n") + "\n\n" if path.exists() else ""
+            atomic_write_text(path, old + "\n\n".join(items) + "\n")
+    return len(answers), len(notes)
+
+
+# ------------------------------------------------------- research findings
+
+def gaps_delta_path(root: Path, date_str: str) -> Path:
+    return state_dir(root) / "deltas" / f"{date_str}.gaps.json"
+
+
+def load_gap_delta(root: Path, date_str: str) -> dict[str, Any] | None:
+    """state/deltas/<date>.gaps.json: what impact fill searched for the day's thin clusters, and what it verified."""
+    path = gaps_delta_path(root, date_str)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def finding_text(finding: dict[str, Any]) -> str:
+    """What a gap finding may be quoted for: its verified quotes and URLs, never the paraphrased answer."""
+    return "\n".join(f"{ev['quote']}\n{ev.get('url', '')}" for ev in finding["evidence"])
+
+
+@dataclass(frozen=True)
+class Source:
+    """A citable source that is not an event: a user answer or a verified research finding."""
+
+    text: str
+    owner: str | None = None
+    events: frozenset[str] = frozenset()
+
+    def citable_by(self, cluster: dict[str, Any]) -> bool:
+        """`answer:Q<n>` is open to every cluster. A cluster answer or finding belongs to its cluster, and to any
+        cluster that shares an event with it, so it survives Step 2 regrouping but never leaks to unrelated work."""
+        return self.owner is None or cluster.get("id") == self.owner or bool(self.events & set(cluster.get("events") or []))
+
+
+def day_sources(root: Path, date_str: str) -> dict[str, Source]:
+    gdoc = load_gap_delta(root, date_str) or {"clusters": []}
+    researched = {r["cluster_id"]: frozenset(r["events"]) for r in gdoc["clusters"]}
+    out = {f"answer:{k}": Source(t, None if k.startswith("Q") else k, researched.get(k, frozenset()))
+           for k, t in load_answers(root, date_str).items()}
+    for r in gdoc["clusters"]:
+        for f in r["findings"]:
+            out[f["id"]] = Source(finding_text(f), r["cluster_id"], frozenset(r["events"]))
+    return out
