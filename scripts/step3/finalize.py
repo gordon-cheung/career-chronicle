@@ -12,7 +12,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-from scripts.common.guards import check_citations, check_embedded_quotes, check_quote, check_urls, check_what_how
+from scripts.common.guards import (
+    check_citations, check_embedded_quotes, check_numbers, check_quote, check_result_basis, check_supported, check_urls,
+    check_what_how,
+)
 from scripts.common.redact import redact_text
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
@@ -59,10 +62,17 @@ def check_draft(draft: dict[str, Any], discern: dict[str, Any], events: dict[str
             else:
                 errors += check_quote(f"{label} quotes[{j}]", q.get("quote", ""), texts.get(q["event_id"]))
         errors += check_what_how(label, e.get("result"), e.get("result_gap"), e.get("how"), e.get("how_gap"))
+        inferred = ["result"] * (e.get("result_basis") == "qualitative") + ["how"] * (e.get("how_basis") == "inferred")
+        errors += check_supported(label, inferred, e.get("quotes") or [])
+        followup = any(g["type"] in ("metric", "outcome") for g in c.get("gaps", [])) or any(
+            q.get("type") in ("metric", "outcome") and q.get("initiative") == initiative_id(c["initiative"])
+            for q in draft.get("open_questions", []))
+        errors += check_result_basis(label, e, followup)
         for field in ("headline", "what_i_did", "why", "result", "how"):
             prose = e.get(field) or ""
             errors += check_embedded_quotes(f"{label} {field}", prose, sources)
             errors += check_urls(f"{label} {field}", prose, sources)
+            errors += check_numbers(f"{label} {field}", prose, sources)
 
     by_initiative: dict[str, set[str]] = {}
     for c in kept.values():
@@ -81,6 +91,7 @@ def check_draft(draft: dict[str, Any], discern: dict[str, Any], events: dict[str
         for prose in [card.get("what_it_is") or ""] + card.get("impact", []) + card.get("my_part", []):
             errors += check_embedded_quotes(label, prose, sources)
             errors += check_urls(label, prose, sources)
+            errors += check_numbers(label, prose, sources)
     for i, q in enumerate(draft.get("open_questions", [])):
         if q.get("initiative") not in by_initiative:
             errors.append(f"open_questions[{i}]: initiative {q.get('initiative')!r} has no kept cluster today")

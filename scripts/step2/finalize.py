@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from scripts.common.guards import check_quote
+from scripts.common.guards import check_quote, check_supported
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
 from scripts.ingest.writers import write_json
@@ -80,8 +80,9 @@ def check_draft(draft: dict[str, Any], bundle: dict[str, Any], events: list[dict
                 errors.append(f"{label}: {ini} already exists; use {ini[4:]}")
         elif ini and ini not in known_initiatives:
             errors.append(f"{label}: unknown initiative {ini!r}; use an existing id or new:<id>")
-        if c.get("radius") and c["radius"] not in radius_ids:
-            errors.append(f"{label}: radius {c['radius']!r} is not in radius_scale {sorted(radius_ids)}")
+        if c.get("radius") and c["radius"] not in radius_ids | {"unclear"}:
+            errors.append(f"{label}: radius {c['radius']!r} is not in radius_scale {sorted(radius_ids)} or unclear")
+        errors += check_supported(label, c.get("inferred") or [], c.get("evidence") or [])
         for comp in c.get("competencies") or []:
             if comp.get("id") not in competency_ids:
                 errors.append(f"{label}: unknown competency {comp.get('id')!r}")

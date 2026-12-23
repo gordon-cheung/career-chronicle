@@ -147,6 +147,8 @@ def build_bundle(root: Path, date_str: str, crit: Criteria, events: list[dict[st
                 "id": c.id,
                 "name": c.name,
                 "status": c.front.get("status"),
+                "kind": c.front.get("kind"),
+                "my_role": c.front.get("my_role"),
                 "aliases": c.aliases[:15],
                 "what_it_is": " ".join(c.section_lines("What it is and why it exists"))[:400],
             }

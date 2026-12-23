@@ -85,7 +85,8 @@ def render_context(date_str: str, cards: dict[str, Card], qdoc: dict[str, Any],
 
 def _tags(c: dict[str, Any], crit: Criteria) -> str:
     tags = [] if c["impact_kind"] == "unclear" else [c["impact_kind"].capitalize()]
-    tags += [", ".join(w.capitalize() for w in c["work_type"]), crit.radius_label(c["radius"])]
+    tags += [", ".join(w.capitalize() for w in c["work_type"])]
+    tags += [] if c["radius"] == "unclear" else [crit.radius_label(c["radius"])]
     return ", ".join(tags + (["Stretch"] if c.get("stretch") else []))
 
 

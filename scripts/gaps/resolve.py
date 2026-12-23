@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from scripts.common.guards import check_quote, check_urls
+from scripts.common.guards import check_numbers, check_quote, check_urls
 from scripts.common.paths import config_dir, state_dir
 from scripts.criteria.load import Criteria
 from scripts.ingest.writers import write_json
@@ -175,6 +175,8 @@ def apply_gaps(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
                 errors += check_urls(f"{label} evidence[{j}]", ev["url"], [text])
         if text_all := " ".join(payloads.values()):
             errors += check_urls(f"{label} answer", r.get("answer") or "", [text_all])
+        quoted = [f"{ev.get('quote', '')} {ev.get('url', '')}" for ev in r.get("evidence") or []]
+        errors += check_numbers(f"{label} answer", r.get("answer") or "", quoted)
     if errors:
         raise DraftError(errors)
 

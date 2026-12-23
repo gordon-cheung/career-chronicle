@@ -303,6 +303,11 @@ def _gap_case(root: Path, d: str, crit: Any, gap: dict[str, Any], failures: list
     _expect_reject("gaps / fabricated quote",
                    lambda: (draft_path.write_text(json.dumps(bad)), apply_gaps(root, d, crit)), "not an exact substring",
                    failures)
+    bad = copy.deepcopy(good)
+    bad["results"][0]["answer"] += " in 3 services"
+    _expect_reject("gaps / answer number no quote states",
+                   lambda: (draft_path.write_text(json.dumps(bad)), apply_gaps(root, d, crit)), "number not found",
+                   failures)
     draft_path.write_text(json.dumps(good), encoding="utf-8")
     try:
         apply_gaps(root, d, crit)

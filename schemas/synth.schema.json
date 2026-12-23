@@ -25,13 +25,19 @@
           "result_gap": { "type": ["string", "null"] },
           "how": { "type": ["string", "null"] },
           "how_gap": { "type": ["string", "null"] },
+          "result_basis": { "enum": ["measured", "qualitative", "projected", "user_answer", "gap"] },
+          "how_basis": { "enum": ["direct", "inferred", "user_answer", "gap"] },
           "quotes": {
             "type": "array",
             "items": {
               "type": "object",
               "required": ["event_id", "quote"],
               "additionalProperties": false,
-              "properties": { "event_id": { "type": "string" }, "quote": { "type": "string", "minLength": 1 } }
+              "properties": {
+                "event_id": { "type": "string" },
+                "quote": { "type": "string", "minLength": 1 },
+                "supports": { "type": "array", "items": { "enum": ["result", "how"] }, "uniqueItems": true }
+              }
             }
           },
           "cites": { "type": "array", "minItems": 1, "items": { "type": "string" } }

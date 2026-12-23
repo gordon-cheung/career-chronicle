@@ -48,7 +48,13 @@
         "initiative_name": { "type": "string" },
         "work_type": { "type": "array", "items": { "enum": ["produce", "organize", "publish"] }, "uniqueItems": true },
         "impact_kind": { "enum": ["product", "platform", "both", "unclear"] },
-        "radius": { "type": "string" },
+        "radius": { "type": "string", "description": "An id from criteria radius_scale, or unclear." },
+        "inferred": {
+          "description": "Framing derived by classification from cited evidence rather than stated; each needs an evidence quote whose supports names it.",
+          "type": "array",
+          "items": { "enum": ["impact_kind", "radius", "competencies"] },
+          "uniqueItems": true
+        },
         "role": { "enum": ["sole_owner", "lead", "core_contributor", "contributor", "reviewer", "consumer"] },
         "competencies": {
           "type": "array",
@@ -93,7 +99,11 @@
       "type": "object",
       "required": ["event_id", "quote"],
       "additionalProperties": false,
-      "properties": { "event_id": { "type": "string" }, "quote": { "type": "string", "minLength": 1 } }
+      "properties": {
+        "event_id": { "type": "string" },
+        "quote": { "type": "string", "minLength": 1 },
+        "supports": { "type": "array", "items": { "enum": ["impact_kind", "radius", "competencies"] }, "uniqueItems": true }
+      }
     },
     "gap": {
       "type": "object",

@@ -50,7 +50,8 @@
     {"name": "self praise", "path": "clusters/0/feedback/0/event_id", "value": "github:pr:example-org/example-repo#101", "expect": "feedback must come from someone else"},
     {"name": "stretch without a note", "path": "clusters/0/stretch", "value": true, "expect": "stretch needs"},
     {"name": "event outside the cluster", "path": "clusters/1/evidence/0/event_id", "value": "jira:PROJ-123", "expect": "not in this cluster"},
-    {"name": "reserved initiative id", "path": "clusters/1/initiative", "value": "new:uncategorized", "expect": "already exists"}
+    {"name": "reserved initiative id", "path": "clusters/1/initiative", "value": "new:uncategorized", "expect": "already exists"},
+    {"name": "inferred radius without a supporting quote", "path": "clusters/0/inferred", "value": ["radius"], "expect": "inferred radius needs a quote"}
   ],
   "synth_good": {
     "entries": [
@@ -90,7 +91,13 @@
     {"name": "no result and no gap", "path": "entries/1/result_gap", "value": null, "expect": "needs a result"},
     {"name": "cites outside the cluster", "path": "entries/1/cites", "value": ["github:pr:example-org/example-repo#101"], "expect": "not an allowed source"},
     {"name": "entry missing", "path": "entries/1", "delete": true, "expect": "needs exactly one entry"},
-    {"name": "card note on uncategorized work", "path": "cards/0/initiative", "value": "uncategorized", "expect": "gets no card"}
+    {"name": "card note on uncategorized work", "path": "cards/0/initiative", "value": "uncategorized", "expect": "gets no card"},
+    {"name": "placeholder result", "path": "entries/1/result", "value": "TODO: outcome of the review", "expect": "is a placeholder"},
+    {"name": "number no cited source states", "path": "entries/0/result", "value": "Export p95 dropped 55% in staging.", "expect": "number not found"},
+    {"name": "card number no cited source states", "path": "cards/0/impact/0", "value": "Used by 2 teams after the fix.", "expect": "number not found"},
+    {"name": "inferred how without a supporting quote", "path": "entries/1/how_basis", "value": "inferred", "expect": "inferred how needs a quote"},
+    {"name": "projected result not worded as a target", "path": "entries/0/result_basis", "value": "projected", "expect": "must say 'targeted'"},
+    {"name": "user_answer basis without an answer cited", "path": "entries/0/result_basis", "value": "user_answer", "expect": "needs an answer: id"}
   ],
   "expect_log_outline": [
     "# Worklog",
