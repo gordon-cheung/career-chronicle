@@ -17,9 +17,10 @@ script assigns it.
       "radius": "team",
       "role": "sole_owner",
       "competencies": [{ "id": "debugging-application-support", "next_level": false }],
+      "inferred": ["radius"],
       "stretch": false,
       "goal_ids": [],
-      "evidence": [{ "event_id": "github:pr:org/repo#101", "quote": "exact text from that event" }],
+      "evidence": [{ "event_id": "github:pr:org/repo#101", "quote": "exact text from that event", "supports": ["radius"] }],
       "feedback": [
         {
           "from": "Name", "from_role": "PM", "seniority": "stakeholder",
@@ -44,13 +45,16 @@ script assigns it.
 | `initiative` (keep) | an id from `initiatives`; `new:<kebab-id>` with `initiative_name` for work that will continue; `uncategorized` (never `new:uncategorized`, no `initiative_name`) for one-off work |
 | `work_type` | any of `produce`, `organize`, `publish` |
 | `impact_kind` | `product`, `platform`, `both`, `unclear` |
-| `radius` | an id from `criteria.radius_scale` |
+| `radius` | an id from `criteria.radius_scale`, the widest reach a cited source shows; `unclear` when none shows it |
 | `role` | an id from `criteria.roles` |
 | `competencies[].id` | an id from `criteria.competencies`; `next_level: true` only when the evidence matches the next level's text |
+| `inferred` | any of `impact_kind`, `radius`, `competencies`: classified from evidence rather than stated. Each needs an `evidence` quote whose `supports` lists it |
+| `evidence[].event_id` | an event of the cluster, `answer:Q<n>`, this cluster's `answer:c-<hex>`, or a `gap:c-<hex>:<n>` finding whose events overlap the cluster |
 | `stretch` | `true` only with evidence quoted from the daily note, a meeting or an answer |
 | `goal_ids` | ids from `criteria.goals` |
 | `gaps[].type` | `metric`, `outcome`, `role`, `praise`, `mentee_outcome`, `other` |
 | `gaps[].follow_up_on` | `YYYY-MM-DD`, when the answer can only be known later (for example after a release) |
 
 Keep a cluster when it shows impact, a decision, help given, feedback received, or progress on an initiative. Discard
-pure logistics, bot output and duplicates. When unsure, keep it with `impact_kind: unclear` and a gap.
+pure logistics, bot output and duplicates. When unsure, keep it with `impact_kind: unclear` and a gap. Inferring a
+customer link for an internal refactor, or wider reach from a repo name, is guessing: leave it `unclear`.

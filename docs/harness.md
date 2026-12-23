@@ -3,7 +3,8 @@
 A map of how the harness fits together and where to look. It does not govern: `docs/process.md` (specification) and
 `AGENTS.md` (rules) do. If this file disagrees with them, fix this file.
 
-Scope today: Step 1 (ingestion), Step 2 (discernment), Step 3 (synthesis) and gap research (`/cc-resolve-gaps`).
+Scope today: Step 1 (ingestion), Step 2 (discernment), Step 3 (synthesis), Step 3b (impact fill) and gap research
+(`/cc-resolve-gaps`).
 
 ## The idea
 
@@ -72,26 +73,33 @@ flowchart TD
     CR["criteria/criteria.md"] --> DP
     MEM["memory/initiatives, open-questions.json"] --> DP
     ANS["inbox/answers/DATE.md"] --> DP
+    GJ["DATE.gaps.json<br/>verified findings"] --> DP
     DP -->|"REUSE (same input_hash)"| D
     DP --> B2["state/raw/step2/DATE/bundle.json"] --> M2["Model: draft.json<br/>keep/discard, initiative, framing, quotes"]
-    M2 --> DV["discern: accounting, ids, exact quotes, feedback source"] --> D["DATE.discern.json"]
+    M2 --> DV["discern: accounting, ids, scoped exact quotes, inferred fields backed"] --> D["DATE.discern.json"]
     D --> SP["synth-prep"] --> B3["state/raw/step3/DATE/bundle.json"] --> M3["Model: draft.json<br/>entries, card notes, questions"]
-    M3 --> SV["synthesize: citations, quotes, URLs, What/How or gap"]
+    M3 --> SV["synthesize: scoped citations, quotes, URLs, numbers, What/How basis"]
     SV --> MP["state/pending/memory.patch.json<br/>worklog/log.md, cards, questions, context.md, brag.md, DATE.synth.json"]
-    SV --> RV["state/pending/review.md"]
+    SV --> RV["state/reviews/DATE-rNN.md<br/>(new file per round)"]
+    MP --> IF{"Thin clusters?<br/>Step 3b"}
+    IF -->|"research within budget"| GR["gaps-select / stage-mcp / resolve-gaps<br/>--scope pending"] --> GJ
+    GR -->|"nothing found: restage"| SV
     RV --> U2{"User verdict"}
     U2 -->|approve| CS2["commit-state"] --> W["worklog/, memory/ and DATE.synth.json"]
-    U2 -->|revise| RN["inbox/review/DATE.md"] --> DP
-    U2 -->|reject| DPD["discard-pending"]
+    U2 -->|"answers or changes"| RR["record-reply<br/>inbox/answers, inbox/review"] --> DP
+    U2 -->|reject| DPD["discard-pending<br/>(reviews stay)"]
     MP --> CS2
 ```
 
 Nothing reaches `worklog/` or `memory/` before the user approves the day's review (`docs/process.md` section 6.6).
 The synth delta travels in the memory patch, so a rejected or abandoned day leaves nothing a renderer can pick up.
+Each staging writes a new review file that is never changed; the patch points at the one to approve.
 
-`/cc-resolve-gaps` runs separately: `gaps-select`, read-only MCP searches staged per question with
-`stage-mcp --gap`, a draft of findings, then `resolve-gaps` checks every quote and URL against the staged payloads and
-writes a memory patch the user approves.
+Impact fill (section 6b) runs after Step 3: thin clusters are researched within budget, a finding reruns Steps 2 and
+3, the review asks once about what is left, and the rest becomes open questions carrying their search attempts.
+`/cc-resolve-gaps` runs separately with the same research step (`--scope committed`): read-only MCP searches staged
+per question, a draft of findings, then `resolve-gaps` checks every quote, URL and number against the staged payloads
+and writes a memory patch and its review the user approves.
 
 ## Where to look
 
@@ -113,7 +121,8 @@ writes a memory patch the user approves.
 | How are drafts checked? | `scripts/common/guards.py`, `scripts/step2/finalize.py`, `scripts/step3/finalize.py` |
 | Why was an event kept, discarded or grouped? | `state/deltas/DATE.discern.json` |
 | What did a day write to the worklog and memory? | `state/deltas/DATE.synth.json`, `git log worklog memory` |
-| What will the pending day add if approved? | `state/pending/review.md`; the user's change requests are in `inbox/review/DATE.md` |
+| What will the pending day add if approved? | `python -m scripts pending-review` names its review under `state/reviews/`; the user's change requests are in `inbox/review/DATE.md` |
+| What did impact fill search, and what did it verify? | `state/deltas/DATE.gaps.json`, `state/raw/gaps/DATE/pending/` |
 | How is quality checked today? | `python -m scripts eval` (`evals/cases/`), `verify --step 2\|3`, `evals/README.md` |
 | What commands ran, and how did they end? | `state/logs/runs.jsonl`, `python -m scripts trace --last` |
 | Hook config and MCP payload capture? | `.cursor/hooks.json`, `scripts/observability/hook/`, `state/raw/trace/` |
@@ -125,14 +134,14 @@ Scripts are grouped by the phase that owns them. Code used by more than one phas
 | Folder | Phase | Holds |
 |---|---|---|
 | `scripts/cli.py`, `__main__.py` | all | Command dispatch only |
-| `scripts/common/` | shared | `paths`, `validate`, `redact`, `guards` (quote, citation, URL, What/How) |
+| `scripts/common/` | shared | `paths`, `validate`, `redact`, `guards` (quote, citation, URL, number, What/How, basis, supports) |
 | `scripts/criteria/` | shared | `load` (parse and validate `criteria/criteria.md`, competency index) |
 | `scripts/memory/` | shared | `store` (cards, open questions, answers, review notes), `patch` (memory patch), `render` (context, log, brag, review) |
 | `scripts/prereqs/` | step 0 | `check_prereqs` |
 | `scripts/ingest/` | step 1 | `pipeline`, `fetchers/`, `models`, `dedupe`, `writers`, `sync_state`, `stage_mcp`, `commit_state` (commit and discard) |
 | `scripts/step2/` | step 2 | `refs` (references, clustering, alias match), `prep`, `finalize` |
 | `scripts/step3/` | step 3 | `prep`, `finalize` (validation, card updates, worklog rendering) |
-| `scripts/gaps/` | gap research | `resolve` (select, stage, apply) |
+| `scripts/gaps/` | impact fill, gap research | `thin` (which clusters are thin), `resolve` (select, stage, apply, per scope) |
 | `scripts/observability/` | shared | `runlog`, `trace_store`, `trace_report`, `spike_run`, `hook/`, `verify`, `evals` |
 
 Do not put step-specific logic in `common/`.
