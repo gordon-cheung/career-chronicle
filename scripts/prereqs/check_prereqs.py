@@ -12,6 +12,7 @@ from typing import Literal
 import yaml
 
 from scripts.common.paths import config_dir, repo_root, state_dir
+from scripts.memory.patch import load_patch
 
 Severity = Literal["ok", "warn", "fail"]
 
@@ -83,11 +84,11 @@ def check_pending_patch(root: Path) -> CheckResult:
     stale = [n for n in ("sync_state.patch.json", "memory.patch.json") if (pending / n).exists()]
     if not stale:
         return CheckResult("state:pending", "ok", "No stale pending patch")
-    review = pending / "review.md"
-    if review.exists():
-        day = review.read_text(encoding="utf-8").partition("\n")[0].removeprefix("# Review: ")
+    patch = load_patch(root)
+    if patch is not None:
+        cmd = "/cc-daily-sync" if patch["created_by"] == "synthesize" else "/cc-resolve-gaps"
         return CheckResult("state:pending", "fail",
-                           f"{day} awaits review (state/pending/review.md): run /cc-daily-sync to approve, revise "
+                           f"{patch['date']} awaits review ({patch['review_path']}): run {cmd} to approve, revise "
                            "or reject it.")
     return CheckResult("state:pending", "fail",
                        f"Stale pending patch ({', '.join(stale)}): the previous run did not finish. "

@@ -2,14 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://career-chronicle.local/schemas/memory_patch.schema.json",
   "title": "MemoryPatch",
-  "description": "state/pending/memory.patch.json. Full new contents of files under worklog/ and memory/, and for synthesize the day's state/deltas/<date>.synth.json, which exists on disk only once the day is approved. Applied by commit-state.",
+  "description": "state/pending/memory.patch.json. Full new contents of files under worklog/ and memory/, and for synthesize the day's state/deltas/<date>.synth.json, which exists on disk only once the day is approved. Applied by commit-state. review_path points at the immutable review the user approves; this file is the single pending pointer.",
   "type": "object",
-  "required": ["schema_version", "created_by", "date", "files"],
+  "required": ["schema_version", "created_by", "date", "review_path", "review_round", "review_needed", "files"],
   "additionalProperties": false,
   "properties": {
     "schema_version": { "const": "1" },
     "created_by": { "enum": ["synthesize", "resolve-gaps"] },
     "date": { "type": "string" },
+    "review_path": { "type": "string", "pattern": "^state/reviews/[0-9]{4}-[0-9]{2}-[0-9]{2}(-gaps)?-r[0-9]{2,}\\.md$" },
+    "review_round": { "type": "integer", "minimum": 1 },
+    "review_needed": { "type": "boolean" },
     "files": {
       "type": "array",
       "items": {

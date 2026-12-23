@@ -1,5 +1,5 @@
 """Settle a staged run. commit-state approves it: the memory patch (worklog/, memory/, the synth delta) first, then
-the sync cursor. discard-pending rejects it: every pending patch and the review are deleted, nothing else is touched.
+the sync cursor. discard-pending rejects it: every pending patch is deleted. Reviews under state/reviews/ always stay.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from scripts.ingest.sync_state import load_sync_state, save_sync_state
 from scripts.common.paths import repo_root, state_dir
-from scripts.memory.patch import apply_memory_patch, patch_path, review_path
+from scripts.memory.patch import apply_memory_patch, patch_path
 
 
 def sync_patch_path(root: Path) -> Path:
@@ -39,9 +39,9 @@ def apply_pending(root: Path | None = None) -> int:
 
 
 def discard_pending(root: Path) -> list[str]:
-    """Delete the pending patches and review. Returns the paths removed. The day's Step 1 and 2 files stay as inputs."""
+    """Delete the pending patches. Returns the paths removed. The day's Step 1 and 2 files and its reviews stay."""
     removed = []
-    for path in (patch_path(root), sync_patch_path(root), review_path(root)):
+    for path in (patch_path(root), sync_patch_path(root)):
         if path.exists():
             path.unlink()
             removed.append(path.relative_to(root).as_posix())

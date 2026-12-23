@@ -7,7 +7,7 @@ from pathlib import Path
 
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
-from scripts.memory.patch import load_patch, review_path
+from scripts.memory.patch import load_patch
 from scripts.memory.render import entry_blocks
 from scripts.step2.prep import discern_path, load_events, step2_input_hash
 from scripts.step3.prep import load_synth, synth_path
@@ -52,12 +52,15 @@ def verify_step(root: Path, date_str: str, step: int, crit: Criteria) -> tuple[l
         if (patch["created_by"], patch["date"]) == ("synthesize", date_str):
             if log_rel not in staged:
                 errors.append(f"pending memory patch does not include {log_rel}")
-            review = review_path(root)
+            rel = patch["review_path"]
+            if synth.get("review_path") != rel:
+                errors.append(f"the staged synth delta names review {synth.get('review_path')!r}; the patch names {rel!r}")
+            review = root / rel
             blocks = entry_blocks(review.read_text(encoding="utf-8"), date_str) if review.exists() else None
             if blocks is None:
-                errors.append(f"{review.relative_to(root)} is missing; re-run synthesize")
+                errors.append(f"{rel} is missing; re-run synthesize")
             elif len(blocks) != len(synth["entries"]) or any(b not in staged.get(log_rel, "") for b in blocks):
-                errors.append(f"{review.relative_to(root)} does not show the day's entries exactly as the staged {log_rel}")
+                errors.append(f"{rel} does not show the day's entries exactly as the staged {log_rel}")
         log = staged.get(log_rel, log)
     elif log is None:
         errors.append(f"neither a pending memory patch nor {log_rel} exists")

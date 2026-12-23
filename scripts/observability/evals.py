@@ -18,7 +18,7 @@ from typing import Any, Callable
 from scripts.criteria.load import load_criteria
 from scripts.gaps.resolve import apply_gaps, gaps_dir, select_gaps, stage_gap
 from scripts.ingest.commit_state import discard_pending
-from scripts.memory.patch import apply_memory_patch, load_patch, patch_path, review_path, write_patch
+from scripts.memory.patch import apply_memory_patch, load_patch, reviews_dir, write_patch
 from scripts.memory.render import entry_blocks, load_deltas, render_brag, render_log
 from scripts.memory.store import add_question, dump_questions, load_cards, load_questions
 from scripts.observability.verify import verify_step
@@ -72,6 +72,21 @@ def _check(name: str, ok: bool, failures: list[str], detail: str = "") -> None:
 
 def _log_entries(root: Path, d: str) -> int:
     return sum(ln.startswith(f"### {d}: ") for ln in (root / "worklog" / "log.md").read_text(encoding="utf-8").splitlines())
+
+
+def _reviews(root: Path) -> dict[str, str]:
+    d = reviews_dir(root)
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(d.glob("*.md"))} if d.is_dir() else {}
+
+
+def _unchanged(root: Path, before: dict[str, str]) -> bool:
+    """Every review in `before` is still on disk, byte for byte."""
+    now = _reviews(root)
+    return all(now.get(name) == text for name, text in before.items())
+
+
+def _pending(root: Path) -> str | None:
+    return (load_patch(root) or {}).get("review_path")
 
 
 def _render_now(root: Path, crit: Any) -> tuple[str, str]:
@@ -135,23 +150,34 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
 
         for bad in case.get("synth_bad", []):
             _expect_reject(f"synth / {bad['name']}", synth_with(_mutate(good, bad)), bad["expect"], failures)
-        write_patch(root, "resolve-gaps", d, {"memory/context.md": "staged by gap research\n"})
+        write_patch(root, "resolve-gaps", d, {"memory/context.md": "staged by gap research\n"},
+                    review_path=f"state/reviews/{d}-gaps-r01.md", review_round=1, review_needed=True)
         _expect_reject("synth / another memory patch is pending", synth_with(good), "already pending", failures)
         discard_pending(root)
         try:
-            synth_with(good)()
+            synth_doc, _ = synth_with(good)()
         except DraftError as exc:
             return failures + [f"good synth draft rejected: {exc.errors[:5]}"]
         _check("good synth draft accepted", True, failures)
 
         synth_rel = f"state/deltas/{d}.synth.json"
         praise = [f["words"] for c in case["discern_good"]["clusters"] for f in c.get("feedback", [])]
-        staged = [f["path"] for f in (load_patch(root) or {}).get("files", [])]
+        patch = load_patch(root) or {}
+        staged = [f["path"] for f in patch.get("files", [])]
         _check("synth delta is staged in the patch, not written", synth_rel in staged and not (root / synth_rel).exists(),
                failures, f"staged {staged}")
-        _check("synthesize writes state/pending/review.md", review_path(root).exists(), failures)
+        r1 = f"state/reviews/{d}-r01.md"
+        _check("synthesize persists round 1 and the patch points at it",
+               (root / r1).exists() and patch.get("review_path") == r1 and patch.get("review_round") == 1
+               and synth_doc.get("review_path") == r1, failures, f"patch {patch.get('review_path')}")
+        _check("a review's title names its day and round", (root / r1).read_text(encoding="utf-8").startswith(
+            f"# Review: {d} (r01)\n\n_Staged by synthesize | Trigger: initial | Input hash: "), failures)
+        before = _reviews(root)
+        synth_with(good)()
+        _check("an identical retry reuses its round", _reviews(root) == before and _pending(root) == r1, failures,
+               f"reviews {sorted(_reviews(root))}")
         removed = discard_pending(root)
-        _check("reject clears the patch and the review", not patch_path(root).exists() and not review_path(root).exists(),
+        _check("reject clears the patch and keeps the review", load_patch(root) is None and _reviews(root) == before,
                failures, f"removed {removed}")
         log, brag = _render_now(root, crit)
         _check("a rejected day does not reach a later render of the log", f"### {d}: " not in log, failures)
@@ -159,6 +185,9 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
 
         run_synth_prep(root, d, crit)
         synth_with(good)()
+        r2 = f"state/reviews/{d}-r02.md"
+        _check("staging the day again writes the next round and leaves the earlier one untouched",
+               _pending(root) == r2 and _unchanged(root, before), failures, f"pending {_pending(root)}")
         status, _ = run_synth_prep(root, d, crit)
         _check("synth re-run with same inputs reuses the pending day", status == "reuse", failures, f"status {status}")
         notes_path = root / "inbox" / "review" / f"{d}.md"
@@ -183,17 +212,21 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
 
         verify_errors, _ = verify_step(root, d, 3, crit)
         _check("verify --step 3 passes on the pending patch", not verify_errors, failures, f"{verify_errors}")
-        review = review_path(root).read_text(encoding="utf-8")
+        approved = _pending(root)
+        review = (root / approved).read_text(encoding="utf-8")
         staged = [f["path"] for f in (load_patch(root) or {}).get("files", [])]
         _check("review lists every file the patch writes", all(p in review for p in staged), failures)
         outline = [ln for ln in review.splitlines() if ln.startswith("#") or (ln.startswith("**") and ln.endswith("**"))]
-        _check("review shows the day by initiative, then what was not logged", outline == case["expect_review_outline"],
+        _check("review shows the day by initiative, then what was not logged", outline[1:] == case["expect_review_outline"],
                failures, f"got {outline}")
+        before = _reviews(root)
         written = apply_memory_patch(root) or []
         for rel in ("worklog/log.md", "memory/open-questions.json", "memory/context.md", "worklog/brag.md"):
             _check(f"commit writes {rel}", rel in written, failures)
-        _check("approval writes the synth delta and clears the review",
-               synth_rel in written and (root / synth_rel).exists() and not review_path(root).exists(), failures)
+        approved_doc = json.loads((root / synth_rel).read_text(encoding="utf-8")) if (root / synth_rel).exists() else {}
+        _check("approval writes the synth delta naming the approved review, and keeps every review",
+               synth_rel in written and approved_doc.get("review_path") == approved and load_patch(root) is None
+               and _reviews(root) == before, failures, f"review_path {approved_doc.get('review_path')}")
         blocks = entry_blocks(review, d)
         log = (root / "worklog" / "log.md").read_text(encoding="utf-8")
         _check("review shows each entry exactly as it lands in the log",
@@ -217,8 +250,10 @@ def run_case(repo: Path, case_path: Path) -> list[str]:
         _, needed = synth_with(good)()
         _check("re-running an approved day unchanged needs no review", not needed, failures)
         n = len(good["entries"])
-        _check("review warns that approving replaces the day's entries in the log",
-               f"replaces the {n} entries for this day" in review_path(root).read_text(encoding="utf-8"), failures)
+        rerun = (root / _pending(root)).read_text(encoding="utf-8")
+        _check("a rerun of an approved day writes a new round that warns it replaces the day's entries",
+               _unchanged(root, before) and f"replaces the {n} entries for this day" in rerun
+               and "| Trigger: rerun |" in rerun, failures, f"pending {_pending(root)}")
         (root / "inbox" / "answers").mkdir(parents=True)
         (root / "inbox" / "answers" / f"{d}.md").write_text(case["answers"], encoding="utf-8")
         run_synth_prep(root, d, crit)
@@ -274,6 +309,11 @@ def _gap_case(root: Path, d: str, crit: Any, gap: dict[str, Any], failures: list
     except DraftError as exc:
         failures.append(f"good gap draft rejected: {exc.errors[:5]}")
         return
+    rel = f"state/reviews/{d}-gaps-r01.md"
+    text = (root / rel).read_text(encoding="utf-8") if (root / rel).exists() else ""
+    quote = gap["result"]["evidence"][0]["quote"]
+    _check("gap research persists its own review, with each answer's quote, and the patch points at it",
+           _pending(root) == rel and gap["result"]["answer"] in text and quote in text, failures, f"pending {_pending(root)}")
     written = apply_memory_patch(root) or []
     q = next(q for q in json.loads(qpath.read_text(encoding="utf-8"))["questions"] if q["id"] == qid)
     _check("gap research resolves the question with evidence",

@@ -70,6 +70,11 @@
     },
     "questions_added": { "type": "array", "items": { "type": "string" } },
     "answers_applied": { "type": "array", "items": { "type": "string" } },
+    "review_path": {
+      "description": "The persisted review this delta was staged with; once approved, the round the user approved.",
+      "type": "string",
+      "pattern": "^state/reviews/[0-9]{4}-[0-9]{2}-[0-9]{2}-r[0-9]{2,}\\.md$"
+    },
     "event_links": {
       "description": "Source and URL of each cited event that has a URL, keyed by event id. Written by the script so the worklog renders without events.jsonl.",
       "type": "object",

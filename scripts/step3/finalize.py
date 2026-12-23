@@ -1,7 +1,8 @@
 """Step 3 finalizer: validate the model's draft, render the worklog, and stage everything as one memory patch.
 
-Writes state/pending/memory.patch.json, which carries the day's synth delta, and state/pending/review.md, the view
-of that patch the user approves. commit-state applies the patch; state/deltas/<date>.synth.json exists only then.
+Writes state/reviews/<date>-r<NN>.md, the immutable view the user approves, then state/pending/memory.patch.json,
+which carries the day's synth delta and points at that review. commit-state applies the patch;
+state/deltas/<date>.synth.json exists only then.
 """
 
 from __future__ import annotations
@@ -15,14 +16,13 @@ from scripts.common.guards import check_citations, check_embedded_quotes, check_
 from scripts.common.redact import redact_text
 from scripts.common.validate import validate_doc
 from scripts.criteria.load import Criteria
-from scripts.ingest.writers import atomic_write_text
-from scripts.memory.patch import load_patch, review_path, write_patch
+from scripts.memory.patch import allocate_review, load_patch, write_patch
 from scripts.memory.render import (
-    ROLE_LABELS, first_line, load_deltas, render_brag, render_context, render_log, render_review,
+    ROLE_LABELS, entry_blocks, first_line, load_deltas, render_brag, render_context, render_log, render_review,
 )
 from scripts.memory.store import (
     UNCATEGORIZED, Card, add_question, answered_impact_lines, dump_questions, initiative_id, load_answers, load_cards,
-    load_questions, new_card, render_card,
+    load_questions, new_card, render_card, review_notes_path,
 )
 from scripts.step2.finalize import DraftError
 from scripts.step2.refs import JIRA_KEY
@@ -236,10 +236,26 @@ def finalize_synth(root: Path, date_str: str, crit: Criteria) -> tuple[dict[str,
     files["memory/context.md"] = render_context(date_str, all_cards, qdoc, synths)
     files["worklog/log.md"] = render_log(crit, all_cards, qdoc, discerns, synths)
     files["worklog/brag.md"] = render_brag(crit, all_cards, qdoc, discerns, synths)
-    files[synth_path(root, date_str).relative_to(root).as_posix()] = json.dumps(synth, indent=2, ensure_ascii=False) + "\n"
-    review = render_review(crit, all_cards, qdoc, discerns, synths, date_str, events, files, root)
-    write_patch(root, "synthesize", date_str, files)
-    atomic_write_text(review_path(root), review)
+    synth_rel = synth_path(root, date_str).relative_to(root).as_posix()
+    files[synth_rel] = json.dumps(synth, indent=2, ensure_ascii=False) + "\n"
+    body = render_review(crit, all_cards, qdoc, discerns, synths, date_str, events, files, root)
     needed = any(not (root / rel).exists() or (root / rel).read_text(encoding="utf-8") != files[rel]
                  for rel in ("worklog/log.md", "worklog/brag.md"))
+    rel, rnd = allocate_review(root, "synthesize", date_str, body, trigger=review_trigger(root, date_str, answers),
+                               input_hash=bundle["input_hash"])
+    synth["review_path"] = rel
+    files[synth_rel] = json.dumps(synth, indent=2, ensure_ascii=False) + "\n"
+    write_patch(root, "synthesize", date_str, files, review_path=rel, review_round=rnd, review_needed=needed)
     return synth, needed
+
+
+def review_trigger(root: Path, date_str: str, answers: dict[str, str]) -> str:
+    """Why this round was staged, derived from files so the review header stays deterministic."""
+    log = root / "worklog" / "log.md"
+    if log.exists() and entry_blocks(log.read_text(encoding="utf-8"), date_str):
+        return "rerun"
+    notes = review_notes_path(root, date_str).exists()
+    cluster_answers = any(k.startswith("c-") for k in answers)
+    if notes:
+        return "answer+revise" if cluster_answers else "revise"
+    return "answer" if cluster_answers else "initial"

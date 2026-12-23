@@ -22,6 +22,7 @@ from scripts.observability.trace_store import prune_trace
 from scripts.observability.verify import verify_step
 from scripts.criteria.load import Criteria, load_criteria
 from scripts.gaps.resolve import apply_gaps, select_gaps, stage_gap
+from scripts.memory.patch import load_patch
 from scripts.step2.finalize import DraftError, finalize_discern
 from scripts.step2.prep import run_discern_prep
 from scripts.step3.finalize import finalize_synth
@@ -70,7 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("eval", help="Run the deterministic Step 2/3 eval cases in evals/cases/")
 
     sub.add_parser("commit-state", help="Apply the pending memory patch, then the cursor patch")
-    sub.add_parser("discard-pending", help="Reject the staged run: delete the pending patches and review")
+    sub.add_parser("discard-pending", help="Reject the staged run: delete the pending patches (reviews stay)")
+    sub.add_parser("pending-review", help="Print the pending memory patch's review path, or 'none'")
     sub.add_parser("last-run", help="Print the last committed run timestamp, or 'none'")
 
     tr = sub.add_parser("trace", help="Print session trace from runs.jsonl")
@@ -102,6 +104,11 @@ def _criteria_or_exit(root: Path, log: RunLog) -> Criteria | None:
 def _log_safe(errors: list[str]) -> list[str]:
     """The run log holds metadata only: drop quoted text and URLs from error messages."""
     return [re.sub(r"https?://\S+|'[^']*'|\"[^\"]*\"", "…", e)[:200] for e in errors[:20]]
+
+
+def _review_pointer(root: Path) -> dict[str, object]:
+    patch = load_patch(root)
+    return {"review_path": patch["review_path"], "review_round": patch["review_round"]} if patch else {}
 
 
 def _draft_failed(log: RunLog, stage: str, exc: DraftError) -> int:
@@ -148,13 +155,13 @@ def dispatch_step(args: argparse.Namespace, root: Path, log: RunLog) -> int:
             doc, needed = finalize_synth(root, args.date, crit)
             log.write("synth_done", entries=len(doc["entries"]), cards=len(doc["cards"]),
                       questions_added=doc["questions_added"], answers_applied=doc["answers_applied"],
-                      review_needed=needed)
+                      review_needed=needed, review_path=doc["review_path"])
             print(f"Staged state/pending/memory.patch.json (with state/deltas/{args.date}.synth.json): "
                   f"{len(doc['entries'])} entries, {len(doc['questions_added'])} question(s) added, "
                   f"{len(doc['answers_applied'])} answer(s) applied")
             print(f"Questions added: {', '.join(doc['questions_added']) or 'none'}. "
                   f"Answers applied: {', '.join(doc['answers_applied']) or 'none'}.")
-            print("Review: state/pending/review.md")
+            print(f"Review: {doc['review_path']}")
             print(f"review: {'needed' if needed else 'none'}")
             return 0
         if args.cmd == "gaps-select":
@@ -166,6 +173,7 @@ def dispatch_step(args: argparse.Namespace, root: Path, log: RunLog) -> int:
             summary = apply_gaps(root, args.date, crit)
             log.write("gaps_done", **summary)
             print(f"Staged memory patch: {json.dumps(summary)}")
+            print(f"Review: {summary['review_path']}")
             return 0
         if args.cmd == "verify":
             errors, warnings = verify_step(root, args.date, args.step, crit)
@@ -218,13 +226,23 @@ def dispatch(args: argparse.Namespace, root: Path, log: RunLog) -> int:
     if args.cmd in STEP_COMMANDS:
         return dispatch_step(args, root, log)
     if args.cmd == "commit-state":
+        review = _review_pointer(root)
         code = apply_pending(root)
-        log.write("state_committed" if code == 0 else "state_not_committed")
+        log.write("state_committed" if code == 0 else "state_not_committed", **review)
         return code
     if args.cmd == "discard-pending":
+        review = _review_pointer(root)
         removed = discard_pending(root)
-        log.write("state_discarded", files=removed)
+        log.write("state_discarded", files=removed, **review)
         print(f"Discarded: {', '.join(removed)}" if removed else "Nothing pending.")
+        if review:
+            print(f"Kept {review['review_path']}")
+        return 0
+    if args.cmd == "pending-review":
+        patch = load_patch(root)
+        print("none" if patch is None else
+              f"PENDING created_by={patch['created_by']} date={patch['date']} round={patch['review_round']} "
+              f"review_needed={str(patch['review_needed']).lower()} path={patch['review_path']}")
         return 0
     if args.cmd == "last-run":
         print(load_sync_state(state_dir(root) / "sync_state.json").get("last_success_run") or "none")

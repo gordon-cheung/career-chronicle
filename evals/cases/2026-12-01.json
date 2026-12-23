@@ -104,7 +104,6 @@
   ],
   "review_notes": "Keep both entries. Say the auth review was a quick look, not a deep review.\n",
   "expect_review_outline": [
-    "# Review: 2026-12-01",
     "## Export job reliability (new)",
     "**New questions**",
     "### 2026-12-01: Fixed intermittent export job failures (Product, Produce, work cell / initiative)",

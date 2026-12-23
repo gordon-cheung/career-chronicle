@@ -5,6 +5,7 @@
                                       -> state/raw/gaps/<date>/Q3/<name>.json (+ .meta.json)
     (model)                           -> state/raw/gaps/<date>/draft.json
     resolve-gaps  --date D            -> memory patch (open-questions.json, cards, context.md, log.md, brag.md)
+                                         and its review, state/reviews/<date>-gaps-r<NN>.md
 
 Every quote and URL in a finding must appear in a payload staged for that same question.
 """
@@ -23,8 +24,8 @@ from scripts.common.guards import check_quote, check_urls
 from scripts.common.paths import config_dir, state_dir
 from scripts.criteria.load import Criteria
 from scripts.ingest.writers import write_json
-from scripts.memory.patch import patch_path, write_patch
-from scripts.memory.render import load_deltas, render_brag, render_context, render_log
+from scripts.memory.patch import allocate_review, patch_path, write_patch
+from scripts.memory.render import load_deltas, render_brag, render_context, render_gaps_review, render_log
 from scripts.memory.store import (
     answered_impact_lines, dump_questions, initiative_name, load_cards, load_questions, open_questions, render_card,
 )
@@ -210,6 +211,8 @@ def apply_gaps(root: Path, date_str: str, crit: Criteria) -> dict[str, Any]:
     files["memory/context.md"] = render_context(date_str, cards, qdoc, synths)
     files["worklog/log.md"] = render_log(crit, cards, qdoc, discerns, synths)
     files["worklog/brag.md"] = render_brag(crit, cards, qdoc, discerns, synths)
-    write_patch(root, "resolve-gaps", date_str, files)
+    body = render_gaps_review(qdoc, results, cards, files, root)
+    rel, rnd = allocate_review(root, "resolve-gaps", date_str, body, trigger="gap-research")
+    write_patch(root, "resolve-gaps", date_str, files, review_path=rel, review_round=rnd, review_needed=True)
     counts = {k: sum(r["status"] == k for r in results) for k in OUTCOMES}
-    return {"questions": len(results), **counts}
+    return {"questions": len(results), **counts, "review_path": rel, "review_round": rnd}

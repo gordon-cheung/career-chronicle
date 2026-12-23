@@ -1,5 +1,5 @@
 """Render derived views from memory and the per-day deltas: memory/context.md, worklog/log.md and worklog/brag.md,
-plus state/pending/review.md, the staged day as the user approves it.
+plus the body of a review under state/reviews/, the staged patch as the user approves it.
 
 All are regenerated in full on every write, so editing them by hand is pointless; edit the cards or criteria.
 A day counts only once it has a synth delta; a discern delta alone is an unapproved or abandoned day.
@@ -184,7 +184,7 @@ def render_log(crit: Criteria, cards: dict[str, Card], qdoc: dict[str, Any],
 def render_review(crit: Criteria, cards: dict[str, Card], qdoc: dict[str, Any], discerns: dict[str, dict[str, Any]],
                   synths: dict[str, dict[str, Any]], day: str, events: dict[str, dict[str, Any]],
                   files: dict[str, str], root: Path) -> str:
-    """state/pending/review.md: what approving the staged day adds, cut from the same blocks as worklog/log.md.
+    """A review body: what approving the staged day adds, cut from the same blocks as worklog/log.md.
 
     `cards`, `qdoc` and `synths` are as staged; `root` holds the files as they are before approval.
     """
@@ -205,9 +205,7 @@ def render_review(crit: Criteria, cards: dict[str, Card], qdoc: dict[str, Any], 
     new_cards = [cards[Path(p).stem].name for p in files if p.startswith("memory/initiatives/") and not exists(p)]
     n, m = len(synth["entries"]), sum(bool(s[2]) for s in sections)
 
-    out = [f"# Review: {day}", "",
-           "_Staged by synthesize. Nothing here is in `worklog/log.md` until you approve. "
-           "Approve, say what to change, or reject._", ""]
+    out = ["_Nothing here is in `worklog/log.md` until you approve. Approve, say what to change, or reject._", ""]
     if replaced:
         out += [f"_Approving replaces the {replaced} {'entry' if replaced == 1 else 'entries'} for this day now in "
                 "`worklog/log.md`._", ""]
@@ -244,6 +242,27 @@ def render_review(crit: Criteria, cards: dict[str, Card], qdoc: dict[str, Any], 
         dropped.append(f"- [{e.get('source', '?')}] {first_line(e.get('title') or e.get('text') or r['event_id'])}"
                        f"{link}: rule `{r['rule']}`, {r['reason']}")
     out += ["## Not logged", "", _bullets(dropped, "_nothing_"), ""]
+    return redact_text("\n".join(out))
+
+
+def render_gaps_review(qdoc: dict[str, Any], results: list[dict[str, Any]], cards: dict[str, Card],
+                       files: dict[str, str], root: Path) -> str:
+    """A gap research review body: each researched question with what was searched, the answer, and its quotes."""
+    by_id = {q["id"]: q for q in qdoc["questions"]}
+    ids = lambda status: ", ".join(r["id"] for r in results if r["status"] == status) or "none"  # noqa: E731
+    out = ["_Nothing here is in `memory/` or `worklog/` until you approve. Approve or reject._", "",
+           f"**On approval:** resolved {ids('resolved')}; partial {ids('partial')}; not found {ids('not_found')}.",
+           f"**Files:** {', '.join(p + ('' if (root / p).exists() else ' (new)') for p in sorted(files))}", ""]
+    for r in results:
+        q = by_id[r["id"]]
+        out += [f"## {q['id']} ({q['type']}, {initiative_name(q['initiative'], cards)}): {q['ask']}", "",
+                f"- **Status:** {r['status']}" + (f" ({r['label']})" if r.get("label") else ""),
+                f"- **Searched:** {', '.join(q['attempts'][-1]['searched']) or 'nothing'}"]
+        out += [f"- **Answer:** {r['answer']}"] if r.get("answer") else []
+        out += [f"- > “{ev['quote']}” ({ev['source']}{', ' + ev['url'] if ev.get('url') else ''})"
+                for ev in r.get("evidence") or []]
+        out += [f"- **Ask:** {q['who_to_ask']}"] if q.get("who_to_ask") and r["status"] != "resolved" else []
+        out.append("")
     return redact_text("\n".join(out))
 
 
