@@ -27,3 +27,12 @@ agent_chats:
 trace:
   retention_days: 30
   slack_max_chars: 2000
+
+gaps:
+  max_questions: 5          # open questions researched per /cc-resolve-gaps run
+  calls_per_question: 4     # MCP calls allowed per question
+  retry_after_days: 7       # skip a question searched more recently than this
+  daily_max_clusters: 4     # thin clusters impact fill researches per day (/cc-daily-sync Step 3b)
+  daily_calls_per_cluster: 2  # MCP calls allowed per thin cluster
+  daily_max_mcp_calls: 6    # MCP calls allowed per day across all thin clusters
+  daily_max_user_asks: 1    # review rounds that ask about thin clusters before they become open questions

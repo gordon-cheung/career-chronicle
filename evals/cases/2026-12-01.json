@@ -1,0 +1,237 @@
+{
+  "date": "2026-12-01",
+  "about": "Steps 2 and 3 on the golden day, then impact fill on what stays thin. Drafts stand in for the model. Bad cases mutate a draft at a path (keys and list indexes joined by '/'); a list of such mutations turns one draft into the next. '@N' anywhere in a string means the id of kept cluster N. prior_days copies those days' golden discern and synth deltas in first. gaps_config becomes the sandbox's config/sources.yaml gaps section.",
+  "prior_days": ["2026-11-30"],
+  "gaps_config": {"daily_max_clusters": 1, "daily_calls_per_cluster": 2, "daily_max_mcp_calls": 3, "daily_max_user_asks": 1},
+  "extra_events": [
+    {"id": "slack:C0EXAMPLE:1764609000.000200", "source": "slack", "kind": "discussion", "version": "v1", "when": "2026-12-01T19:30:00Z", "my_role": "commenter", "direction": "outbound", "title": "Slack message", "url": "https://example.slack.com/archives/C0EXAMPLE/p1764609000000200", "text": "thanks!", "refs": [], "people": [], "private_source": true, "stats": {}},
+    {"id": "github:pr:example-org/example-repo#102", "source": "github", "kind": "code_change", "version": "v1", "when": "2026-12-01T20:00:00Z", "my_role": "author", "title": "chore(deps): bump requests to 2.32", "url": "https://github.com/example-org/example-repo/pull/102", "text": "", "refs": [], "people": [], "private_source": false, "stats": {}},
+    {"id": "github:pr:example-org/example-repo#105", "source": "github", "kind": "code_change", "version": "v1", "when": "2026-12-01T21:00:00Z", "my_role": "author", "title": "PROJ-155 Remove legacy v1 token fallback", "url": "https://github.com/example-org/example-repo/pull/105", "text": "Clean up old v1 fallback in auth-service. Removed dead fallback branches and updated auth unit tests.", "refs": [], "people": [], "private_source": false, "stats": {}}
+  ],
+  "expect_rule_discards": ["slack:C0EXAMPLE:1764609000.000200", "github:pr:example-org/example-repo#102"],
+  "expect_clusters": [
+    ["github:pr:example-org/example-repo#101", "jira:PROJ-123", "slack:C0EXAMPLE:1764608000.000100"],
+    ["github:pr:example-org/example-repo#98"],
+    ["github:pr:example-org/example-repo#105"]
+  ],
+  "discern_good": {
+    "clusters": [
+      {
+        "events": ["github:pr:example-org/example-repo#101", "jira:PROJ-123", "slack:C0EXAMPLE:1764608000.000100"],
+        "decision": "keep",
+        "label": "Fixed intermittent export job failures with retry and backoff",
+        "initiative": "new:export-reliability",
+        "initiative_name": "Export job reliability",
+        "work_type": ["produce"],
+        "impact_kind": "product",
+        "radius": "team",
+        "role": "sole_owner",
+        "competencies": [{"id": "debugging-application-support", "next_level": false}],
+        "evidence": [{"event_id": "github:pr:example-org/example-repo#101", "quote": "Export p95 dropped from 9s to 4s in staging."}],
+        "feedback": [{"from": "teammate", "seniority": "unknown", "words": "that retry fix made the export reliable for the whole team", "about": "export retry fix", "event_id": "slack:C0EXAMPLE:1764608000.000100", "kind": "praise"}],
+        "gaps": [{"type": "metric", "ask": "What is the export p95 in production after the retry fix shipped?"}]
+      },
+      {
+        "events": ["github:pr:example-org/example-repo#98"],
+        "decision": "keep",
+        "label": "Reviewed the auth middleware refactor",
+        "initiative": "uncategorized",
+        "work_type": ["organize"],
+        "impact_kind": "platform",
+        "radius": "own",
+        "role": "reviewer",
+        "competencies": [{"id": "quality", "next_level": false}],
+        "evidence": [{"event_id": "github:pr:example-org/example-repo#98", "quote": "Reviewed and requested changes on token expiry handling."}]
+      },
+      {
+        "events": ["github:pr:example-org/example-repo#105"],
+        "decision": "keep",
+        "label": "Removed the legacy v1 token fallback",
+        "initiative": "new:legacy-token-cleanup",
+        "initiative_name": "Legacy token cleanup",
+        "work_type": ["produce"],
+        "impact_kind": "unclear",
+        "radius": "unclear",
+        "role": "sole_owner",
+        "competencies": [{"id": "quality", "next_level": false}],
+        "inferred": ["competencies"],
+        "evidence": [{"event_id": "github:pr:example-org/example-repo#105", "quote": "Removed dead fallback branches and updated auth unit tests.", "supports": ["competencies"]}],
+        "gaps": [{"type": "metric", "ask": "How many services still called the v1 token fallback before it was removed?"}]
+      }
+    ]
+  },
+  "discern_bad": [
+    {"name": "fabricated quote", "path": "clusters/0/evidence/0/quote", "value": "Export p95 dropped from 9s to 2s in production.", "expect": "not an exact substring"},
+    {"name": "event left out", "path": "clusters/1", "delete": true, "expect": "in no cluster"},
+    {"name": "unknown competency", "path": "clusters/0/competencies/0/id", "value": "wizardry", "expect": "unknown competency"},
+    {"name": "unknown radius", "path": "clusters/0/radius", "value": "galaxy", "expect": "not in radius_scale"},
+    {"name": "self praise", "path": "clusters/0/feedback/0/event_id", "value": "github:pr:example-org/example-repo#101", "expect": "feedback must come from someone else"},
+    {"name": "stretch without a note", "path": "clusters/0/stretch", "value": true, "expect": "stretch needs"},
+    {"name": "event outside the cluster", "path": "clusters/1/evidence/0/event_id", "value": "jira:PROJ-123", "expect": "not in this cluster"},
+    {"name": "reserved initiative id", "path": "clusters/1/initiative", "value": "new:uncategorized", "expect": "already exists"},
+    {"name": "inferred radius without a supporting quote", "path": "clusters/0/inferred", "value": ["radius"], "expect": "inferred radius needs a quote"}
+  ],
+  "synth_good": {
+    "entries": [
+      {
+        "cluster": "@0",
+        "headline": "Fixed intermittent export job failures",
+        "what_i_did": "Added exponential backoff to the export job (PROJ-123).",
+        "result": "Export p95 dropped from 9s to 4s in staging.",
+        "how": "Traced the intermittent failures and added retry with backoff.",
+        "quotes": [{"event_id": "github:pr:example-org/example-repo#101", "quote": "Export p95 dropped from 9s to 4s in staging."}],
+        "cites": ["github:pr:example-org/example-repo#101", "jira:PROJ-123", "slack:C0EXAMPLE:1764608000.000100"]
+      },
+      {
+        "cluster": "@1",
+        "headline": "Reviewed the auth middleware refactor",
+        "what_i_did": "Reviewed PROJ-140 and requested changes on token expiry handling.",
+        "result": null,
+        "result_gap": "outcome of the review",
+        "how": "Focused the review on token expiry handling.",
+        "cites": ["github:pr:example-org/example-repo#98"]
+      },
+      {
+        "cluster": "@2",
+        "headline": "Removed the legacy v1 token fallback",
+        "what_i_did": "Removed the dead v1 fallback branches in auth-service (PROJ-155) and updated the auth unit tests.",
+        "result": null,
+        "result_gap": "what changed once the fallback was gone",
+        "result_basis": "gap",
+        "how": "Deleted the dead fallback branches and updated the auth unit tests.",
+        "how_basis": "direct",
+        "cites": ["github:pr:example-org/example-repo#105"]
+      }
+    ],
+    "cards": [
+      {
+        "initiative": "export-reliability",
+        "what_it_is": "Making the export job succeed when it fails intermittently.",
+        "impact": ["Export p95 dropped from 9s to 4s in staging (PROJ-123)."],
+        "my_part": ["Wrote the retry with exponential backoff."],
+        "cites": ["github:pr:example-org/example-repo#101"]
+      }
+    ],
+    "open_questions": []
+  },
+  "synth_bad": [
+    {"name": "invented URL", "path": "entries/0/what_i_did", "value": "Added backoff, see https://github.com/example-org/example-repo/pull/999", "expect": "URL not found"},
+    {"name": "invented quotation", "path": "entries/0/how", "value": "The team said \"this saved us hours every week\" afterwards.", "expect": "quoted text not found"},
+    {"name": "no result and no gap", "path": "entries/1/result_gap", "value": null, "expect": "needs a result"},
+    {"name": "cites outside the cluster", "path": "entries/1/cites", "value": ["github:pr:example-org/example-repo#101"], "expect": "not an allowed source"},
+    {"name": "entry missing", "path": "entries/1", "delete": true, "expect": "needs exactly one entry"},
+    {"name": "card note on uncategorized work", "path": "cards/0/initiative", "value": "uncategorized", "expect": "gets no card"},
+    {"name": "placeholder result", "path": "entries/1/result", "value": "TODO: outcome of the review", "expect": "is a placeholder"},
+    {"name": "number no cited source states", "path": "entries/0/result", "value": "Export p95 dropped 55% in staging.", "expect": "number not found"},
+    {"name": "card number no cited source states", "path": "cards/0/impact/0", "value": "Used by 2 teams after the fix.", "expect": "number not found"},
+    {"name": "inferred how without a supporting quote", "path": "entries/1/how_basis", "value": "inferred", "expect": "inferred how needs a quote"},
+    {"name": "projected result not worded as a target", "path": "entries/0/result_basis", "value": "projected", "expect": "must say 'targeted'"},
+    {"name": "user_answer basis without an answer cited", "path": "entries/0/result_basis", "value": "user_answer", "expect": "needs an answer: id"}
+  ],
+  "expect_first_review": {
+    "thin": ["@2", "@1"],
+    "auto_question": "(outcome): Reviewed the auth middleware refactor: what changed as a result? _(answer after approval)_"
+  },
+  "impact_fill": {
+    "first": {
+      "cluster": "@2",
+      "payloads": {
+        "pr-details": {"number": 105, "state": "merged", "body": "Clean up old v1 fallback", "html_url": "https://github.com/example-org/example-repo/pull/105"},
+        "jira-parent": {"key": "PROJ-150", "fields": {"summary": "Q4 cleanup", "description": ""}}
+      },
+      "searched": "Already searched: `jira-parent`, `pr-details` (nothing found).",
+      "annotation": "_(searched: jira-parent, pr-details; answer after approval)_"
+    },
+    "second": {
+      "cluster": "@1",
+      "payload": {"number": 98, "state": "merged", "comments": [{"body": "Token expiry now refreshes on every request, as requested in review."}], "html_url": "https://github.com/example-org/example-repo/pull/98"},
+      "result": {"status": "resolved", "fills": ["result"], "answer": "Token expiry was changed as requested before the refactor merged", "label": "ACTUAL",
+                 "evidence": [{"source": "pr-details", "url": "https://github.com/example-org/example-repo/pull/98", "quote": "Token expiry now refreshes on every request, as requested in review."}]}
+    },
+    "pending_bad": [
+      {"name": "fills a field that is not missing", "path": "results/0/fills", "value": ["radius"], "expect": "fills must name the missing fields"},
+      {"name": "fabricated quote", "path": "results/0/evidence/0/quote", "value": "Token expiry bugs dropped to zero after the review.", "expect": "not an exact substring"},
+      {"name": "answer number no quote states", "path": "results/0/answer", "value": "Token expiry was changed in 3 services", "expect": "number not found"}
+    ],
+    "discern_bad": [
+      {"name": "a cluster quotes another cluster's research", "path": "clusters/2/evidence/0", "value": {"event_id": "gap:@1:1", "quote": "Token expiry now refreshes on every request, as requested in review."}, "expect": "not in this cluster"},
+      {"name": "research is not feedback", "path": "clusters/1/feedback", "value": [{"from": "reviewer", "seniority": "unknown", "words": "Token expiry now refreshes on every request", "about": "review", "event_id": "gap:@1:1", "kind": "praise"}], "expect": "not an event or answer of this cluster"}
+    ],
+    "synth_filled": [
+      {"path": "entries/1", "value": {
+        "cluster": "@1",
+        "headline": "Reviewed the auth middleware refactor",
+        "what_i_did": "Reviewed PROJ-140 and requested changes on token expiry handling.",
+        "result": "Token expiry was changed as requested before the refactor merged.",
+        "result_basis": "qualitative",
+        "how": "Focused the review on token expiry handling.",
+        "quotes": [{"event_id": "gap:@1:1", "quote": "Token expiry now refreshes on every request, as requested in review.", "supports": ["result"]}],
+        "cites": ["github:pr:example-org/example-repo#98", "gap:@1:1"]
+      }}
+    ],
+    "synth_bad": [
+      {"name": "an entry cites another cluster's research", "path": "entries/2/cites", "value": ["github:pr:example-org/example-repo#105", "gap:@1:1"], "expect": "not an allowed source"},
+      {"name": "a research quote that is only in the paraphrased answer", "path": "entries/1/quotes/0/quote", "value": "changed as requested before the refactor merged", "expect": "not an exact substring"}
+    ],
+    "framing_note": "- `@1`: `result` is qualitative (from `pr-details`).",
+    "reply": "@2: Platform work. It closed the last InfoSec audit blocker for the Payments and Giving services.\n\nKeep every entry. Say the auth review was a quick look, not a deep review.\n",
+    "expect_answers": "@2: Platform work. It closed the last InfoSec audit blocker for the Payments and Giving services.\n",
+    "expect_notes": "Keep every entry. Say the auth review was a quick look, not a deep review.\n",
+    "discern_answered": [
+      {"path": "clusters/2/impact_kind", "value": "platform"},
+      {"path": "clusters/2/radius", "value": "multi_team"},
+      {"path": "clusters/2/evidence", "value": [
+        {"event_id": "github:pr:example-org/example-repo#105", "quote": "Removed dead fallback branches and updated auth unit tests.", "supports": ["competencies"]},
+        {"event_id": "answer:@2", "quote": "Platform work. It closed the last InfoSec audit blocker for the Payments and Giving services."}
+      ]}
+    ],
+    "answered_discern_bad": [
+      {"name": "a cluster quotes another cluster's answer", "path": "clusters/1/evidence/0", "value": {"event_id": "answer:@2", "quote": "Platform work."}, "expect": "not in this cluster"}
+    ],
+    "synth_answered": [
+      {"path": "entries/2/result", "value": "Closed the last InfoSec audit blocker for the Payments and Giving services (UNVERIFIED)."},
+      {"path": "entries/2/result_basis", "value": "user_answer"},
+      {"path": "entries/2/result_gap", "delete": true},
+      {"path": "entries/2/cites", "value": ["github:pr:example-org/example-repo#105", "answer:@2"]}
+    ]
+  },
+  "expect_log_outline": [
+    "# Worklog",
+    "## Export job reliability",
+    "**Open questions**",
+    "### 2026-12-01: Fixed intermittent export job failures (Product, Produce, work cell / initiative)",
+    "## Legacy token cleanup",
+    "**Open questions**",
+    "### 2026-12-01: Removed the legacy v1 token fallback (Platform, Produce, across initiatives)",
+    "## Tenant settings API",
+    "### 2026-11-30: Drafted the tenant settings API design (Product, Produce, Organize, across initiatives)",
+    "## Uncategorized",
+    "### 2026-12-01: Reviewed the auth middleware refactor (Platform, Organize, own tasks)"
+  ],
+  "expect_review_outline": [
+    "## Export job reliability (new)",
+    "**New questions**",
+    "### 2026-12-01: Fixed intermittent export job failures (Product, Produce, work cell / initiative)",
+    "**Card notes**",
+    "## Legacy token cleanup (new)",
+    "**New questions**",
+    "### 2026-12-01: Removed the legacy v1 token fallback (Platform, Produce, across initiatives)",
+    "**Framing notes**",
+    "## Uncategorized",
+    "### 2026-12-01: Reviewed the auth middleware refactor (Platform, Organize, own tasks)",
+    "**Framing notes**",
+    "## Not logged"
+  ],
+  "answers": "Q1: ACTUAL: 3.8s p95 in production for the week after release.\n",
+  "expect_log_answer": "- Q1 (metric), 2026-12-01: 3.8s p95 in production for the week after release. (ACTUAL)",
+  "gap": {
+    "initiative": "uncategorized",
+    "initiative_name": "Uncategorized",
+    "type": "outcome",
+    "ask": "Were the token expiry changes made before the auth refactor merged?",
+    "payload": {"number": 98, "state": "merged", "comments": [{"body": "Token expiry now refreshes on every request, as requested in review."}], "html_url": "https://github.com/example-org/example-repo/pull/98"},
+    "result": {"status": "resolved", "answer": "Token expiry was changed as requested before the refactor merged", "label": "ACTUAL",
+               "evidence": [{"source": "call-0", "url": "https://github.com/example-org/example-repo/pull/98", "quote": "Token expiry now refreshes on every request, as requested in review."}]},
+    "fabricated_quote": "Token expiry bugs dropped to zero after the review."
+  }
+}

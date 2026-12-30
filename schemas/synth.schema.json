@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://career-chronicle.local/schemas/synth.schema.json",
+  "title": "Synth",
+  "description": "Step 3 output, state/deltas/<date>.synth.json. The model writes entries, cards and open_questions (state/raw/step3/<date>/draft.json); the script adds the rest.",
+  "type": "object",
+  "required": ["schema_version", "date", "input_hash", "entries", "cards", "open_questions"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1" },
+    "date": { "type": "string" },
+    "input_hash": { "type": "string" },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["cluster", "headline", "what_i_did", "cites"],
+        "additionalProperties": false,
+        "properties": {
+          "cluster": { "type": "string" },
+          "headline": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "what_i_did": { "type": "string", "minLength": 1 },
+          "why": { "type": ["string", "null"] },
+          "result": { "type": ["string", "null"] },
+          "result_gap": { "type": ["string", "null"] },
+          "how": { "type": ["string", "null"] },
+          "how_gap": { "type": ["string", "null"] },
+          "result_basis": { "enum": ["measured", "qualitative", "projected", "user_answer", "gap"] },
+          "how_basis": { "enum": ["direct", "inferred", "user_answer", "gap"] },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["event_id", "quote"],
+              "additionalProperties": false,
+              "properties": {
+                "event_id": { "type": "string" },
+                "quote": { "type": "string", "minLength": 1 },
+                "supports": { "type": "array", "items": { "enum": ["result", "how"] }, "uniqueItems": true }
+              }
+            }
+          },
+          "cites": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        }
+      }
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["initiative", "cites"],
+        "additionalProperties": false,
+        "properties": {
+          "initiative": { "type": "string" },
+          "what_it_is": { "type": ["string", "null"] },
+          "my_part": { "type": "array", "items": { "type": "string" } },
+          "impact": { "type": "array", "items": { "type": "string" } },
+          "cites": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        }
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["initiative", "type", "ask"],
+        "additionalProperties": false,
+        "properties": {
+          "initiative": { "type": "string" },
+          "type": { "enum": ["metric", "outcome", "role", "praise", "mentee_outcome", "other"] },
+          "ask": { "type": "string", "minLength": 1 },
+          "who_to_ask": { "type": "string" },
+          "follow_up_on": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      }
+    },
+    "questions_added": { "type": "array", "items": { "type": "string" } },
+    "answers_applied": { "type": "array", "items": { "type": "string" } },
+    "review_path": {
+      "description": "The persisted review this delta was staged with; once approved, the round the user approved.",
+      "type": "string",
+      "pattern": "^state/reviews/[0-9]{4}-[0-9]{2}-[0-9]{2}-r[0-9]{2,}\\.md$"
+    },
+    "event_links": {
+      "description": "Source and URL of each cited event that has a URL, keyed by event id. Written by the script so the worklog renders without events.jsonl.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["source", "url"],
+        "additionalProperties": false,
+        "properties": { "source": { "type": "string" }, "url": { "type": "string" } }
+      }
+    }
+  }
+}
